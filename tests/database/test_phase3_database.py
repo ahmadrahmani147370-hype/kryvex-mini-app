@@ -207,7 +207,7 @@ def test_required_indexes_and_triggers_exist(session: Session) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_seed_is_idempotent_and_does_not_invent_social_urls(session: Session) -> None:
+def test_seed_is_idempotent_and_seeds_official_social_urls(session: Session) -> None:
     seed_defaults(session)
     seed_defaults(session)
     session.flush()
@@ -239,17 +239,51 @@ def test_seed_is_idempotent_and_does_not_invent_social_urls(session: Session) ->
     assert len(accounts) == 4
     for account in accounts:
         assert account.account_name == "KRYVEX Bot"
-        assert account.account_url is None, "Do not invent official social URLs"
         assert account.bot_username is None, "Do not invent the Telegram bot username"
         assert account.reward_points == 1000
         assert account.is_enabled is True
 
+    official_urls = {
+        "youtube": "https://youtube.com/@kryvexbot",
+        "x": "https://x.com/KRYVEXBOTBOT",
+        "tiktok": "https://www.tiktok.com/@kryvexbot",
+        "telegram": "https://t.me/KRYVEX147",
+    }
     by_platform = {row.platform: row for row in accounts}
-    assert by_platform["youtube"].verification_mode == "unavailable_for_auto_verification"
-    assert by_platform["x"].verification_mode == "unavailable_for_auto_verification"
-    assert by_platform["tiktok"].verification_mode == "unavailable_for_auto_verification"
+    for platform, url in official_urls.items():
+        assert by_platform[platform].account_url == url
+    assert by_platform["youtube"].verification_mode == "manual_review"
+    assert by_platform["x"].verification_mode == "manual_review"
+    assert by_platform["tiktok"].verification_mode == "manual_review"
     assert by_platform["telegram"].verification_mode == "backend_bot_check"
     assert len(DEFAULT_SOCIAL_ACCOUNTS) == 4
+
+
+def test_seed_fills_null_social_urls_but_preserves_admin_edits(session: Session) -> None:
+    seed_defaults(session)
+    session.flush()
+    youtube = session.execute(
+        select(SocialAccount).where(SocialAccount.platform == "youtube")
+    ).scalar_one()
+    official_url = youtube.account_url
+    assert official_url == "https://youtube.com/@kryvexbot"
+
+    youtube.account_url = None
+    youtube.verification_mode = "unavailable_for_auto_verification"
+    session.flush()
+    seed_defaults(session)
+    session.refresh(youtube)
+    assert youtube.account_url == official_url
+    assert youtube.verification_mode == "manual_review"
+
+    custom_url = "https://example.invalid/kryvex-admin-edit"
+    youtube.account_url = custom_url
+    youtube.verification_mode = "official_api"
+    session.flush()
+    seed_defaults(session)
+    session.refresh(youtube)
+    assert youtube.account_url == custom_url
+    assert youtube.verification_mode == "official_api"
 
 
 def test_seed_does_not_overwrite_later_setting_changes(session: Session) -> None:

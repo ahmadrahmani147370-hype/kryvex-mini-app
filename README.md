@@ -89,7 +89,7 @@ Key protections already enforced in PostgreSQL:
 - Unique `(user_id, checkin_date)` and `(user_id, task_id, claim_period_key)`
 - `referrer_user_id != referred_user_id`
 
-Official social `account_url` and `bot_username` values are stored as `NULL` until the owner provides the real URLs and bot username. Seed data does not invent them.
+Official social `account_url` values are the owner-provided KRYVEX Bot links (YouTube, X, TikTok, and the Telegram channel). `bot_username` stays `NULL` until the official Telegram bot username is provided. Re-seeding fills `NULL` URLs but never overwrites later admin edits.
 
 ### Configure the database
 
@@ -131,7 +131,7 @@ After migrations have been applied:
 python -m backend.db.seed
 ```
 
-This is idempotent. It inserts default `system_settings`, default daily/mission `tasks` (500–2,000 points), and the four official `social_accounts` named **KRYVEX Bot** with `account_url = NULL` and `bot_username = NULL`. Existing rows are left unchanged.
+This is idempotent. It inserts default `system_settings`, default daily/mission `tasks` (500–2,000 points), and the four official `social_accounts` named **KRYVEX Bot** with the owner-provided account URLs. Existing non-NULL `account_url` values (including later admin edits) are left unchanged. The Telegram bot username stays `NULL` until it is provided.
 
 ### Database tests
 
@@ -141,7 +141,7 @@ The suite talks to a real PostgreSQL database (not SQLite):
 pytest -v tests/database/
 ```
 
-It covers all 15 tables, seed idempotency (and zero invented social URLs), atomic ledger credits, duplicate idempotency keys, immutable ledger/audit triggers, duplicate check-in and task-claim rejection, the one-active-session index, social verification statuses, referral rules, fraud-score bounds, and admin/settings rows.
+It covers all 15 core tables, seed idempotency (including the official KRYVEX social URLs), atomic ledger credits, duplicate idempotency keys, immutable ledger/audit triggers, duplicate check-in and task-claim rejection, the one-active-session index, social verification statuses, referral rules, fraud-score bounds, and admin/settings rows.
 
 GitHub Actions starts `postgres:16`, runs the Alembic upgrade/downgrade/upgrade round-trip, seeds defaults, and then runs `pytest -v tests/database/`.
 
@@ -150,7 +150,7 @@ A managed production database will be provisioned in the deployment phase. This 
 
 ## Phase 4 — FastAPI backend and Telegram authentication
 
-Phase 4 adds a real FastAPI backend. The server verifies Telegram Mini App `initData` with HMAC-SHA256, issues JWT session tokens, and exposes public game settings from PostgreSQL. It does **not** yet accept taps, start earning sessions, claim tasks, or run the Telegram bot.
+Phase 4 adds a real FastAPI backend. The server verifies Telegram Mini App `initData` with HMAC-SHA256, issues JWT session tokens, and exposes public game settings from PostgreSQL.
 
 ### Endpoints
 
@@ -188,7 +188,7 @@ The published gameplay rule is now **unlimited daily taps at a slow pace**, stor
 - `max_taps_per_minute`: `30`
 - `tap_reward_points`: `1`
 
-These values are exposed by `GET /api/v1/config/public`. Server-side enforcement of the cooldown happens in Phase 5, when tap endpoints are added.
+These values are exposed by `GET /api/v1/config/public` and enforced by the Phase 5 tap endpoints.
 
 ### Configure and run the API
 
@@ -219,9 +219,72 @@ These values are exposed by `GET /api/v1/config/public`. Server-side enforcement
 pytest -v tests/database/ tests/backend/
 ```
 
-The Phase 4 suite talks to a real PostgreSQL database and verifies valid HMAC login, profile updates, tampered and expired `initData`, JWT handling, banned/suspended accounts, public config, and the auth rate limiter.
+The backend suite talks to a real PostgreSQL database and verifies Telegram HMAC login, the Phase 5–8 game APIs, and the earlier database protections.
 
 GitHub Actions starts `postgres:16`, applies Alembic migrations, seeds defaults, and runs `pytest -v tests/database/ tests/backend/`.
+
+
+## Phases 5–8 — Gameplay APIs
+
+Phases 5–8 add the live gameplay endpoints. All of them require a Bearer JWT from `POST /api/v1/auth/telegram`. Rewards are written only through the atomic points ledger (`credit_user_points`). No endpoint mutates `balances` directly.
+
+### Phase 5 — Tap-to-Earn and transaction history
+
+Unlimited daily taps at a slow pace (the 1,000-tap cap is gone unless an admin later sets a positive `daily_tap_limit`).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/taps/status` | Current points, total taps, taps today, daily limit (`null` when unlimited), cooldown, max taps/min, next allowed tap, remaining cooldown |
+| `POST` | `/api/v1/taps` | Submit `{"tap_count": 1, "client_batch_id": "..."}`. Rewards 1 point per valid tap |
+| `GET` | `/api/v1/transactions` | Paginated immutable ledger (`limit`, `offset`, optional `tx_type`), newest first |
+
+Server rules:
+
+- Bursts faster than `tap_cooldown_ms` (default 2,000 ms) return `429` with `Retry-After`
+- Exceeding `max_taps_per_minute` (default 30) returns `429` with `Retry-After`
+- Duplicate `client_batch_id` values are idempotent (`tap:{user_id}:{client_batch_id}`) and never double-credit
+- Repeated cooldown or rate-limit violations raise `fraud_scores.score` and, at 50 or higher, set `requires_manual_review = true`. Users are **never** auto-banned on this evidence
+
+### Phase 6 — Automatic hourly earning
+
+Base rate 100 points per hour, maximum session 8 hours, no CPU mining. Accrual is computed from server UTC timestamps and continues while the Mini App is closed.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/earning/status` | `idle`, `active`, or `ready_to_collect`, plus elapsed time and accumulated points |
+| `POST` | `/api/v1/earning/start` | Start a session (`409` if one is already active) |
+| `POST` | `/api/v1/earning/collect` | Credit `floor(min(elapsed, max_hours) * hourly_rate)` and close the session |
+
+Collect uses the idempotency key `earning_session:{session.id}`. If not enough time has elapsed to earn at least 1 point, the API returns `400`.
+
+### Phase 7 — Daily check-in and tasks
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/checkin/status` | `claimed_today`, current streak, daily reward (500), recent history |
+| `POST` | `/api/v1/checkin` | Claim today's 500-point reward (`409` if already claimed). Streak continues from yesterday |
+| `GET` | `/api/v1/tasks` | Active daily / mission / custom tasks with claimed status |
+| `POST` | `/api/v1/tasks/{task_id}/claim` | Claim a task reward (`409` on duplicate). Play the Game requires at least one valid tap today |
+
+### Phase 8 — Social media tasks
+
+Official KRYVEX Bot account URLs (provided by the owner):
+
+- YouTube: https://youtube.com/@kryvexbot (`manual_review`)
+- X: https://x.com/KRYVEXBOTBOT (`manual_review`)
+- TikTok: https://www.tiktok.com/@kryvexbot (`manual_review`)
+- Telegram channel: https://t.me/KRYVEX147 (`backend_bot_check`)
+
+The official Telegram **bot username** is still unset.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/social-tasks` | Enabled social cards, verification status, and claimed flag |
+| `POST` | `/api/v1/social-tasks/{platform}/submit` | Submit a follow/subscribe for verification. Opening a link or submitting **never** awards points and never self-verifies YouTube, X, or TikTok |
+| `POST` | `/api/v1/social-tasks/{platform}/claim` | Awards points only when status is `verified` and the reward has not already been claimed (`400` / `409` otherwise) |
+
+Telegram verification (`backend/services/telegram_verify.py`) marks `verified` only when a recorded bot `/start` exists or, when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` are configured, official `getChatMember` confirms membership. A failed or unconfigured check never marks `verified`.
+
 
 ## How to preview Phase 1
 
@@ -277,6 +340,15 @@ kryvex-mini-app/
     api/schemas.py
     api/routes/health.py
     api/routes/auth.py
+    api/routes/taps.py
+    api/routes/transactions.py
+    api/routes/earning.py
+    api/routes/checkin.py
+    api/routes/tasks.py
+    api/routes/social.py
+    services/game_settings.py
+    services/fraud.py
+    services/telegram_verify.py
     db/base.py
     db/session.py
     db/models.py
@@ -286,9 +358,14 @@ kryvex-mini-app/
     env.py
     script.py.mako
     versions/0001_initial_kryvex_schema.py
+    versions/0002_telegram_bot_events.py
   tests/frontend/test_phase1_frontend.mjs
   tests/database/test_phase3_database.py
   tests/backend/test_phase4_auth.py
+  tests/backend/test_phase5_taps.py
+  tests/backend/test_phase6_earning.py
+  tests/backend/test_phase7_checkin_tasks.py
+  tests/backend/test_phase8_social.py
   .github/workflows/frontend-tests.yml
   .github/workflows/database-tests.yml
   .github/workflows/backend-tests.yml
@@ -311,7 +388,7 @@ Folders for the Telegram bot and admin dashboard will be added in later phases.
 - Hourly earning `100` pts, max `8` hours
 - Daily check-in `500` pts
 - Qualified referral reward `2,000` pts
-- Social accounts named **KRYVEX Bot** with `url: null` (URLs will be added when you provide them)
+- Social accounts named **KRYVEX Bot**. The Phase 1 preview UI still leaves frontend `url` values unset until it is wired to the live API; the backend seed now stores the official account URLs
 
 `.env.example` lists placeholder keys only, including `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `JWT_SECRET_KEY`, and `CORS_ORIGINS`. Do not put real tokens in the repo.
 
@@ -330,13 +407,12 @@ Chrome must be available on the machine (`google-chrome` or `chromium`), or set 
 
 ## Known limitations (honest)
 
-- The frontend preview still uses a local, clearly labeled ledger. It is not yet wired to the Phase 4 API, so preview taps, check-ins, and earning are still local.
-- Server-validated taps, hourly earning, tasks, social verification, referrals, and the leaderboard are not implemented yet (Phases 5–10).
-- Automatic earning in the frontend preview uses the device clock. Server timestamps will govern rewards in Phase 6.
-- Social follow/subscribe cannot be verified yet. Link clicks are not proof of completion. Official account URLs will be stored in Phase 8.
-- There is no admin dashboard or Telegram bot runner yet (Phases 11 and 12).
+- The frontend preview still uses a local, clearly labeled ledger. It is not yet wired to the live Phase 5–8 APIs, so preview taps, check-ins, earning, and social cards are still local.
+- YouTube, X, and TikTok follows are not auto-verified. Submitting a social task only places it in manual review. Opening a link is not proof of completion and never awards points.
+- Telegram channel verification needs a recorded bot `/start` or `TELEGRAM_BOT_TOKEN` plus `TELEGRAM_CHANNEL_ID` for official `getChatMember` checks. The official bot username is still unset.
+- Referrals, the live leaderboard, the admin dashboard, Telegram bot runtime, and production hosting are not implemented yet (Phases 9–14).
 - Free hosting in a later phase will not guarantee 24/7 uptime. That will be explained when we choose a host.
 
 ## Next step
 
-Phase 5 (Tap-to-Earn endpoints, including the unlimited slow-tap rule) starts only after Phase 4 is approved.
+Phase 9 (Referral system) is the next milestone after Phases 5–8.

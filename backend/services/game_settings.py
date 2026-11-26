@@ -1,0 +1,90 @@
+"""Load published game rules from the system_settings table."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.db.models import SystemSetting
+
+# Fallback values used only when a system_settings row has not been seeded yet.
+# Keys match the seed rows; public API field names are mapped in GameSettings.
+DEFAULTS: dict[str, Any] = {
+    "tap_reward_points": 1,
+    "daily_tap_limit": None,
+    "tap_cooldown_ms": 2000,
+    "max_taps_per_minute": 30,
+    "hourly_earning_rate": 100,
+    "hourly_earning_max_hours": 8,
+    "daily_checkin_points": 500,
+}
+
+
+def load_settings_map(session: Session) -> dict[str, Any]:
+    rows = session.execute(select(SystemSetting)).scalars().all()
+    return {row.key: row.value for row in rows}
+
+
+def as_int(value: Any, default: int) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def as_optional_positive_int(value: Any) -> int | None:
+    """Return a positive integer, or None (unlimited / unset / invalid)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed <= 0:
+        return None
+    return parsed
+
+
+def _value(settings_map: dict[str, Any], key: str) -> Any:
+    if key in settings_map:
+        return settings_map[key]
+    return DEFAULTS[key]
+
+
+@dataclass(frozen=True, slots=True)
+class GameSettings:
+    tap_reward: int
+    daily_tap_limit: int | None
+    tap_cooldown_ms: int
+    max_taps_per_minute: int
+    hourly_earn_rate: int
+    max_earn_hours: int
+    daily_checkin_reward: int
+
+
+def load_game_settings(session: Session) -> GameSettings:
+    settings_map = load_settings_map(session)
+    cooldown = max(0, as_int(_value(settings_map, "tap_cooldown_ms"), 2000))
+    max_per_minute = max(1, as_int(_value(settings_map, "max_taps_per_minute"), 30))
+    hourly_rate = max(1, as_int(_value(settings_map, "hourly_earning_rate"), 100))
+    max_hours = max(1, as_int(_value(settings_map, "hourly_earning_max_hours"), 8))
+    tap_reward = max(1, as_int(_value(settings_map, "tap_reward_points"), 1))
+    checkin = max(1, as_int(_value(settings_map, "daily_checkin_points"), 500))
+    return GameSettings(
+        tap_reward=tap_reward,
+        daily_tap_limit=as_optional_positive_int(
+            settings_map["daily_tap_limit"]
+            if "daily_tap_limit" in settings_map
+            else DEFAULTS["daily_tap_limit"]
+        ),
+        tap_cooldown_ms=cooldown,
+        max_taps_per_minute=max_per_minute,
+        hourly_earn_rate=hourly_rate,
+        max_earn_hours=max_hours,
+        daily_checkin_reward=checkin,
+    )

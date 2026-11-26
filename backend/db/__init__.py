@@ -22,6 +22,7 @@ from backend.db.models import (
     Tap,
     Task,
     TaskClaim,
+    TelegramBotEvent,
     Transaction,
     User,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "Tap",
     "Task",
     "TaskClaim",
+    "TelegramBotEvent",
     "Transaction",
     "User",
     "credit_user_points",

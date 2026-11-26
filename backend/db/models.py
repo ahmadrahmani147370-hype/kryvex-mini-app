@@ -307,7 +307,7 @@ class SocialAccount(Base):
     account_name: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=text("'KRYVEX Bot'")
     )
-    # Stay NULL until the owner provides official account URLs / the bot username.
+    # Official public account URLs are seeded in Phase 8. bot_username stays NULL until provided.
     account_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     bot_username: Mapped[str | None] = mapped_column(Text, nullable=True)
     reward_points: Mapped[int] = mapped_column(
@@ -518,6 +518,43 @@ class FraudScore(Base):
     )
 
     user: Mapped[User] = relationship()
+
+
+
+class TelegramBotEvent(Base):
+    """Recorded official bot interactions used by Telegram task verification."""
+
+    __tablename__ = "telegram_bot_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('start', 'membership_check')",
+            name="event_type",
+        ),
+        UniqueConstraint(
+            "telegram_id",
+            "event_type",
+            name="uq_telegram_bot_events_telegram_id_type",
+        ),
+        Index("ix_telegram_bot_events_user_id", "user_id"),
+        Index("ix_telegram_bot_events_telegram_id", "telegram_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    telegram_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+    user: Mapped[User | None] = relationship()
 
 
 class AdminUser(Base):

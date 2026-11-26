@@ -1,4 +1,4 @@
-"""KRYVEX FastAPI application factory (Phase 4)."""
+"""KRYVEX FastAPI application factory (Phases 4–8)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from backend.api.routes import auth, health
+from backend.api.routes import auth, checkin, earning, health, social, taps, tasks, transactions
 from backend.core.config import get_settings
 from backend.db.session import get_engine, get_sessionmaker
 
@@ -31,11 +31,11 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="KRYVEX API",
-        version="0.4.0",
+        version="0.8.0",
         description=(
-            "Telegram Mini App backend for KRYVEX. Phase 4 provides health "
-            "checks, Telegram initData authentication, the current-user "
-            "profile, and public game configuration."
+            "Telegram Mini App backend for KRYVEX. Phases 4–8 provide health "
+            "checks, Telegram initData authentication, tap-to-earn, automatic "
+            "hourly earning, daily check-in and tasks, and social verification."
         ),
         lifespan=lifespan,
     )
@@ -61,6 +61,12 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(auth.router, prefix="/api/v1")
+    app.include_router(taps.router, prefix="/api/v1")
+    app.include_router(transactions.router, prefix="/api/v1")
+    app.include_router(earning.router, prefix="/api/v1")
+    app.include_router(checkin.router, prefix="/api/v1")
+    app.include_router(tasks.router, prefix="/api/v1")
+    app.include_router(social.router, prefix="/api/v1")
     return app
 
 

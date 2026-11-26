@@ -1,7 +1,8 @@
 """Idempotent seed data for system settings, daily tasks, and social accounts.
 
-Official social account URLs and the Telegram bot username stay NULL until
-the owner provides the real values. This module never invents those links.
+Official KRYVEX social account URLs were provided by the owner and are stored
+here exactly. The Telegram bot username stays NULL until it is provided.
+Re-seeding fills NULL account_url values but never overwrites later admin edits.
 """
 
 from __future__ import annotations
@@ -131,45 +132,77 @@ DEFAULT_TASKS: list[dict] = [
     },
 ]
 
-# account_url and bot_username MUST remain None until official values are provided.
+# Official public account URLs provided by the owner. bot_username stays None
+# until the official Telegram bot username is provided separately.
 DEFAULT_SOCIAL_ACCOUNTS: list[dict] = [
     {
         "platform": "youtube",
         "account_name": "KRYVEX Bot",
-        "account_url": None,
+        "account_url": "https://youtube.com/@kryvexbot",
         "bot_username": None,
         "reward_points": 1000,
-        "verification_mode": "unavailable_for_auto_verification",
+        "verification_mode": "manual_review",
         "is_enabled": True,
     },
     {
         "platform": "x",
         "account_name": "KRYVEX Bot",
-        "account_url": None,
+        "account_url": "https://x.com/KRYVEXBOTBOT",
         "bot_username": None,
         "reward_points": 1000,
-        "verification_mode": "unavailable_for_auto_verification",
+        "verification_mode": "manual_review",
         "is_enabled": True,
     },
     {
         "platform": "tiktok",
         "account_name": "KRYVEX Bot",
-        "account_url": None,
+        "account_url": "https://www.tiktok.com/@kryvexbot",
         "bot_username": None,
         "reward_points": 1000,
-        "verification_mode": "unavailable_for_auto_verification",
+        "verification_mode": "manual_review",
         "is_enabled": True,
     },
     {
         "platform": "telegram",
         "account_name": "KRYVEX Bot",
-        "account_url": None,
+        "account_url": "https://t.me/KRYVEX147",
         "bot_username": None,
         "reward_points": 1000,
         "verification_mode": "backend_bot_check",
         "is_enabled": True,
     },
 ]
+
+OFFICIAL_SOCIAL_BY_PLATFORM = {item["platform"]: item for item in DEFAULT_SOCIAL_ACCOUNTS}
+
+LEGACY_SOCIAL_VERIFICATION_MODES = {
+    "youtube": "unavailable_for_auto_verification",
+    "x": "unavailable_for_auto_verification",
+    "tiktok": "unavailable_for_auto_verification",
+}
+
+
+def _fill_null_official_social_urls(session: Session) -> None:
+    """Fill NULL account_url rows with official URLs.
+
+    Existing non-NULL URLs (including later admin edits) are left untouched.
+    Legacy YouTube / X / TikTok verification modes are upgraded to
+    manual_review only while the URL is still being filled from NULL.
+    """
+    accounts = session.execute(select(SocialAccount)).scalars().all()
+    for account in accounts:
+        official = OFFICIAL_SOCIAL_BY_PLATFORM.get(account.platform)
+        if official is None:
+            continue
+        if account.account_url is None and official.get("account_url"):
+            account.account_url = official["account_url"]
+            expected_legacy = LEGACY_SOCIAL_VERIFICATION_MODES.get(account.platform)
+            if (
+                expected_legacy is not None
+                and account.verification_mode == expected_legacy
+            ):
+                account.verification_mode = official["verification_mode"]
+    session.flush()
 
 
 def seed_defaults(session: Session) -> None:
@@ -200,29 +233,28 @@ def seed_defaults(session: Session) -> None:
             "Null means unlimited; pace is limited by tap_cooldown_ms and "
             "max_taps_per_minute."
         )
+    _fill_null_official_social_urls(session)
     session.flush()
 
 
 def social_accounts_are_unconfigured(session: Session) -> bool:
-    """Return True when every official social row still has a null URL and bot username."""
+    """Return True when any official social row is still missing its account URL."""
     accounts = session.execute(select(SocialAccount)).scalars().all()
     if len(accounts) != 4:
-        return False
-    return all(row.account_url is None and row.bot_username is None for row in accounts)
+        return True
+    return any(row.account_url is None for row in accounts)
 
 
 def main() -> None:
     with session_scope() as session:
         seed_defaults(session)
-        platforms = [
-            row.platform
-            for row in session.execute(select(SocialAccount.platform)).all()
-        ]
+        accounts = session.execute(select(SocialAccount)).scalars().all()
+        by_platform = {row.platform: row.account_url for row in accounts}
     print("Seed complete.")
-    print("Social platforms:", ", ".join(sorted(platforms)))
+    for platform in ("youtube", "x", "tiktok", "telegram"):
+        print(f"  {platform}: {by_platform.get(platform)}")
     print(
-        "Official account URLs and the Telegram bot username were left unset "
-        "(NULL) until the owner provides them."
+        "The Telegram bot username was left unset (NULL) until the owner provides it."
     )
 
 

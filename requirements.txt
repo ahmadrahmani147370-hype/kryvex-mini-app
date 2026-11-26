@@ -1,4 +1,4 @@
-# KRYVEX backend (Phase 4 — FastAPI + Telegram authentication)
+# KRYVEX backend (Phases 4-8 — FastAPI game APIs)
 SQLAlchemy>=2.0,<3
 alembic>=1.13,<2
 psycopg[binary]>=3.2,<4

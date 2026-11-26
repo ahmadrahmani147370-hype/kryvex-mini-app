@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = ""
     TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHANNEL_ID: str = ""
     JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 1440
