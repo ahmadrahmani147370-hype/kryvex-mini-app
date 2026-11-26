@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   backend-tests:
-    name: Phase 3-12 PostgreSQL and API tests
+    name: Phase 3-14 PostgreSQL, API, and E2E tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -58,5 +58,5 @@ jobs:
       - name: Seed default settings, tasks, and social accounts
         run: python -m backend.db.seed
 
-      - name: Run database and backend tests
-        run: pytest -v tests/database/ tests/backend/
+      - name: Run database, backend, and end-to-end tests
+        run: pytest -v tests/database/ tests/backend/ tests/e2e/

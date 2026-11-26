@@ -1,0 +1,54 @@
+# KRYVEX — Render Free Blueprint (Phase 13)
+#
+# This file deploys a single Docker web service from GitHub `main`.
+# It does NOT include a Render Postgres database on purpose.
+#
+# Why Neon or Supabase free PostgreSQL is recommended over Render's free Postgres:
+# - Render's free Postgres expires 30 days after creation and is then deleted.
+# - Neon and Supabase free projects stay available (with their own storage,
+#   compute, and inactivity-pause limits) and are designed as managed Postgres
+#   for ongoing hobby apps.
+# - KRYVEX needs a database that keeps balances, the immutable ledger, and
+#   check-in history after the first month.
+#
+# Secrets are never stored in this file. Every required value uses
+# `sync: false` so Render asks you to paste it in the Android browser during
+# the first Blueprint deploy. JWT_SECRET_KEY is the only exception: Render
+# can generate a strong random value for you (`generateValue: true`).
+#
+# Honest limitation: Render Free web services spin down after ~15 minutes of
+# inactivity (about 30–60 seconds to wake on the next request). Monthly free
+# instance hours, bandwidth, and build minutes apply. 24/7 uptime is NOT
+# guaranteed on free tiers. See docs/ANDROID_DEPLOYMENT_GUIDE.md.
+
+services:
+  - type: web
+    name: kryvex-mini-app
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: TELEGRAM_CHANNEL_ID
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: MINI_APP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

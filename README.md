@@ -18,8 +18,10 @@ KRYVEX is a Telegram Mini App tap-to-earn game. This repository is being built i
 - Phase 10 — Leaderboard and user profile: **complete**
 - Phase 11 — Mobile-friendly admin dashboard: **complete**
 - Phase 12 — Official Telegram bot webhook and notifications: **complete**
+- Phase 13 — Deployment blueprints, Dockerfile, and Android browser guide: **complete**
+- Phase 14 — Final end-to-end integration testing: **complete**
 
-Remaining work: Phase 13 (deployment blueprints / Android hosting guide) and Phase 14 (final end-to-end audit).
+The application is ready to deploy from an Android phone browser. There is **no live production URL yet** — that appears after the one-time Render + Neon/Supabase setup in [`docs/ANDROID_DEPLOYMENT_GUIDE.md`](docs/ANDROID_DEPLOYMENT_GUIDE.md). Free hosting does **not** guarantee 24/7 uptime.
 
 ## Branding
 
@@ -61,9 +63,9 @@ GitHub Actions runs:
 
 - Phase 1 frontend tests on every push and pull request to `main` (`.github/workflows/frontend-tests.yml`)
 - Phase 3 database tests against a real `postgres:16` service container (`.github/workflows/database-tests.yml`)
-- Phase 3+4 database and API tests against `postgres:16` (`.github/workflows/backend-tests.yml`)
+- Phase 3–14 database, API, and end-to-end tests against `postgres:16` (`.github/workflows/backend-tests.yml`)
 
-GitHub Pages alone is **not** enough for the backend and database. Hosting choices will be decided in the deployment phase.
+GitHub Pages alone is **not** enough for the backend and database. Use the Render Free Docker web service plus a managed Neon or Supabase PostgreSQL database, as described in the Android guide.
 
 ## Phase 3 — PostgreSQL database layer
 
@@ -153,7 +155,7 @@ It covers all 15 core tables, seed idempotency (including the official KRYVEX so
 
 GitHub Actions starts `postgres:16`, runs the Alembic upgrade/downgrade/upgrade round-trip, seeds defaults, and then runs `pytest -v tests/database/`.
 
-A managed production database will be provisioned in the deployment phase. This repository does not silently use a paid host.
+A managed production database is provisioned during the Android browser setup (Neon or Supabase free tier). This repository does not silently use a paid host.
 
 
 ## Phase 4 — FastAPI backend and Telegram authentication
@@ -224,12 +226,12 @@ These values are exposed by `GET /api/v1/config/public` and enforced by the Phas
 ### Backend tests
 
 ```bash
-pytest -v tests/database/ tests/backend/
+pytest -v tests/database/ tests/backend/ tests/e2e/
 ```
 
-The backend suite talks to a real PostgreSQL database and verifies Telegram HMAC login, the Phase 5–8 game APIs, and the earlier database protections.
+The backend suite talks to a real PostgreSQL database and verifies Telegram HMAC login, the Phase 5–12 game APIs, and the earlier database protections. The Phase 14 suite boots a real local uvicorn server and walks a full player + admin journey over HTTP.
 
-GitHub Actions starts `postgres:16`, applies Alembic migrations, seeds defaults, and runs `pytest -v tests/database/ tests/backend/`.
+GitHub Actions starts `postgres:16`, applies Alembic migrations, seeds defaults, and runs `pytest -v tests/database/ tests/backend/ tests/e2e/`.
 
 
 ## Phases 5–8 — Gameplay APIs
@@ -478,7 +480,32 @@ Opening a link still never self-verifies and never awards points.
 Run locally:
 
 ```bash
-pytest -v tests/database/ tests/backend/
+pytest -v tests/database/ tests/backend/ tests/e2e/
 node tests/frontend/test_phase1_frontend.mjs
 node tests/frontend/test_admin_ui.mjs
 ```
+
+## Phases 13–14 — Deployment readiness and final testing
+
+Phase 13 packages KRYVEX so it can be deployed and managed from an Android phone browser (no Termux, no VPS, no PC).
+
+- `Dockerfile` (Python 3.12-slim) and `docker-entrypoint.sh` apply migrations, seed defaults, optionally upsert the admin user from `ADMIN_USERNAME` / `ADMIN_PASSWORD`, and start uvicorn on `$PORT`.
+- `render.yaml` describes a single **Render Free** Docker web service that auto-deploys from GitHub `main`, with health checks on `/api/v1/health`. Secrets use `sync: false` so they are entered in the Render dashboard, never committed to git.
+- Use **Neon or Supabase free PostgreSQL**, not Render's free Postgres (Render's free database expires after 30 days).
+- Step-by-step Android Chrome instructions: [`docs/ANDROID_DEPLOYMENT_GUIDE.md`](docs/ANDROID_DEPLOYMENT_GUIDE.md)
+
+Phase 14 adds `tests/e2e/test_phase14_e2e.py`, which starts a real local uvicorn HTTP server against PostgreSQL and covers Mini App and admin static files, health, bot `/start`, Telegram HMAC login, unlimited slow taps (including `429` bursts), hourly earning, daily check-in, daily tasks, social verification (YouTube stays pending; Telegram verifies from the recorded `/start`), admin approval, CSV export, audit logs, referral qualification, and leaderboard/profile data.
+
+### Honest free-hosting limitations
+
+- Render Free web services spin down after about 15 minutes of inactivity. The next request usually takes 30–60 seconds to wake the service.
+- Monthly free instance hours, bandwidth, and build minutes apply. The service can be suspended if those caps are reached.
+- The container filesystem is ephemeral. All player data must (and does) live in PostgreSQL.
+- **24/7 uptime is not guaranteed on free tiers.**
+- Game points are off-chain and have no guaranteed monetary value. There is no TON integration and no airdrop.
+
+### Still needed from the owner (one-time, in the Android browser)
+
+- Official Telegram **bot** `@username` (the channel `https://t.me/KRYVEX147` is already configured; the bot username is separate and must not be invented)
+- Create the Neon or Supabase database and the Render service using the Android guide
+- After those steps, the live Mini App URL will be `https://<YOUR-RENDER-URL>` and the Admin Dashboard will be `https://<YOUR-RENDER-URL>/admin`

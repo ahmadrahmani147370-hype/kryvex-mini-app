@@ -226,6 +226,17 @@ async function main() {
     await assert("zero page errors after login", pageErrors.length === 0, pageErrors.join(" || ") || "none");
     await assert("zero console errors after login", consoleErrors.length === 0, consoleErrors.join(" || ") || "none");
     await noOverflow(page, "analytics");
+
+    const shotsDir = path.join(ROOT, "preview-shots");
+    fs.mkdirSync(shotsDir, { recursive: true });
+    const shotPath = path.join(shotsDir, "07-admin-mobile.png");
+    await page.screenshot({ path: shotPath, type: "png", fullPage: false, captureBeyondViewport: false });
+    const shotBytes = fs.statSync(shotPath).size;
+    await assert(
+      "logged-in admin dashboard screenshot saved",
+      fs.existsSync(shotPath) && shotBytes > 10_000,
+      `${shotPath} (${shotBytes} bytes)`,
+    );
   } catch (err) {
     fail("test runner", err.stack || String(err));
   } finally {
