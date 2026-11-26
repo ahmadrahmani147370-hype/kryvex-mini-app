@@ -1,5 +1,5 @@
 """KRYVEX backend package.
 
-Phase 3 provides the PostgreSQL database layer only.
-FastAPI endpoints and Telegram authentication arrive in Phase 4.
+Phase 4 provides the FastAPI application, Telegram Mini App initData
+authentication, JWT sessions, and public game configuration.
 """

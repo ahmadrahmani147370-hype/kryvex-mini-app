@@ -18,8 +18,25 @@ from backend.db.session import session_scope
 DEFAULT_SYSTEM_SETTINGS: list[dict] = [
     {
         "key": "daily_tap_limit",
-        "value": 1000,
-        "description": "Maximum valid taps a user can be rewarded for per calendar day.",
+        "value": None,
+        "description": (
+            "Maximum valid taps a user can be rewarded for per calendar day. "
+            "Null means unlimited; pace is limited by tap_cooldown_ms and "
+            "max_taps_per_minute."
+        ),
+    },
+    {
+        "key": "tap_cooldown_ms",
+        "value": 2000,
+        "description": (
+            "Minimum interval between valid taps, in milliseconds. "
+            "Used to keep unlimited tapping on a slow, anti-automation pace."
+        ),
+    },
+    {
+        "key": "max_taps_per_minute",
+        "value": 30,
+        "description": "Maximum valid taps accepted in any rolling 60-second window.",
     },
     {
         "key": "tap_reward_points",
@@ -172,6 +189,17 @@ def seed_defaults(session: Session) -> None:
         .values(DEFAULT_SOCIAL_ACCOUNTS)
         .on_conflict_do_nothing(index_elements=["platform"])
     )
+    # Product change (Phase 4): unlimited slow taps replaced the legacy
+    # 1,000 daily cap. Only rewrite the old default so later admin/custom
+    # values are preserved (see test_seed_does_not_overwrite_later_setting_changes).
+    limit = session.get(SystemSetting, "daily_tap_limit")
+    if limit is not None and limit.value == 1000:
+        limit.value = None
+        limit.description = (
+            "Maximum valid taps a user can be rewarded for per calendar day. "
+            "Null means unlimited; pace is limited by tap_cooldown_ms and "
+            "max_taps_per_minute."
+        )
     session.flush()
 
 

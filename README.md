@@ -9,8 +9,9 @@ KRYVEX is a Telegram Mini App tap-to-earn game. This repository is being built i
 - Phase 1 — Branding and Frontend: **complete**
 - Phase 2 — GitHub repository and initial push: **complete**
 - Phase 3 — PostgreSQL database schema, Alembic migrations, and real database tests: **complete**
+- Phase 4 — FastAPI backend and Telegram Mini App authentication: **complete**
 
-Later phases (not built yet): FastAPI backend and Telegram authentication, server-validated taps, hourly earning, tasks, social verification, referrals, leaderboard, admin dashboard, Telegram bot wiring, and deployment.
+Later phases (not built yet): server-validated taps, hourly earning, tasks, social verification, referrals, leaderboard, admin dashboard, Telegram bot wiring, and deployment.
 
 ## Branding
 
@@ -25,7 +26,7 @@ Palette: dark purple (`#140A24`, `#1B0F33`), royal purple (`#5B21B6`, `#7C3AED`)
 
 A complete mobile-first frontend with all main game screens:
 
-- **Home** — mascot tap-to-earn, balance, remaining daily taps (1,000), earning status, daily check-in (500 pts), task shortcuts
+- **Home** — mascot tap-to-earn, balance, earning status, daily check-in (500 pts), task shortcuts. The Phase 1 preview still shows a local daily tap counter; Phase 4 public config now uses **unlimited taps at a slow pace** (2-second cooldown, max 30 taps/minute).
 - **Earn** — tap rules and automatic hourly earning (100 pts/hour, 8-hour cap)
 - **Tasks** — daily missions (500–2,000 pt range) and official social task cards for YouTube, X, TikTok, and Telegram (`KRYVEX Bot`)
 - **Friends** — referral UI (link activates once the Telegram bot username is configured in Phase 12)
@@ -52,6 +53,7 @@ GitHub Actions runs:
 
 - Phase 1 frontend tests on every push and pull request to `main` (`.github/workflows/frontend-tests.yml`)
 - Phase 3 database tests against a real `postgres:16` service container (`.github/workflows/database-tests.yml`)
+- Phase 3+4 database and API tests against `postgres:16` (`.github/workflows/backend-tests.yml`)
 
 GitHub Pages alone is **not** enough for the backend and database. Hosting choices will be decided in the deployment phase.
 
@@ -145,6 +147,82 @@ GitHub Actions starts `postgres:16`, runs the Alembic upgrade/downgrade/upgrade 
 
 A managed production database will be provisioned in the deployment phase. This repository does not silently use a paid host.
 
+
+## Phase 4 — FastAPI backend and Telegram authentication
+
+Phase 4 adds a real FastAPI backend. The server verifies Telegram Mini App `initData` with HMAC-SHA256, issues JWT session tokens, and exposes public game settings from PostgreSQL. It does **not** yet accept taps, start earning sessions, claim tasks, or run the Telegram bot.
+
+### Endpoints
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/health` | none | Executes `SELECT 1` against PostgreSQL and returns `{status: ok, database: connected}` |
+| `POST` | `/api/v1/auth/telegram` | rate limited | Verifies signed `initData`, registers or updates the user, and returns a JWT plus profile and balance |
+| `GET` | `/api/v1/auth/me` | Bearer JWT | Returns the authenticated user's live PostgreSQL profile and balance |
+| `GET` | `/api/v1/config/public` | none | Returns public game rules from `system_settings` |
+
+`POST /api/v1/auth/telegram` accepts:
+
+```json
+{ "init_data": "<raw Telegram Web App initData string>" }
+```
+
+The backend never trusts a client-supplied `telegram_id` or `initDataUnsafe`. Only the signed `initData` string is used.
+
+### Security measures
+
+- Official Telegram Mini App HMAC-SHA256 verification (`secret_key = HMAC_SHA256("WebAppData", bot_token)`), with a constant-time `hmac.compare_digest` check
+- `auth_date` freshness window (default 300 seconds; future timestamps more than 60 seconds ahead are rejected)
+- HS256 JWTs with `sub`, `tg_id`, `iat`, `exp`, and `typ="user"`
+- `banned` and `suspended` users receive `403 Forbidden` on both login and `/auth/me`
+- Sliding-window auth rate limit (default 20 requests/minute) that returns `429` with a `Retry-After` header
+- CORS allow-list from `CORS_ORIGINS` and security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`)
+- Required secrets (`TELEGRAM_BOT_TOKEN`, `JWT_SECRET_KEY`) are read from the environment and are never hardcoded
+
+### Unlimited slow-tap rule
+
+The published gameplay rule is now **unlimited daily taps at a slow pace**, stored in `system_settings`:
+
+- `daily_tap_limit`: `null` (unlimited)
+- `tap_cooldown_ms`: `2000`
+- `max_taps_per_minute`: `30`
+- `tap_reward_points`: `1`
+
+These values are exposed by `GET /api/v1/config/public`. Server-side enforcement of the cooldown happens in Phase 5, when tap endpoints are added.
+
+### Configure and run the API
+
+1. Copy `.env.example` to `.env` (never commit `.env`).
+2. Set `DATABASE_URL`, a long random `JWT_SECRET_KEY`, and the official `TELEGRAM_BOT_TOKEN`.
+3. Optionally set `CORS_ORIGINS` to the frontend origin (comma-separated if there are several).
+4. Apply migrations and seed defaults if you have not already:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   alembic upgrade head
+   python -m backend.db.seed
+   ```
+
+5. Start the API (no Termux or VPS is required for development):
+
+   ```bash
+   uvicorn backend.main:app --host 0.0.0.0 --port 8000
+   ```
+
+   Interactive docs are available at `http://127.0.0.1:8000/docs` while the server is running.
+
+### Backend tests
+
+```bash
+pytest -v tests/database/ tests/backend/
+```
+
+The Phase 4 suite talks to a real PostgreSQL database and verifies valid HMAC login, profile updates, tampered and expired `initData`, JWT handling, banned/suspended accounts, public config, and the auth rate limiter.
+
+GitHub Actions starts `postgres:16`, applies Alembic migrations, seeds defaults, and runs `pytest -v tests/database/ tests/backend/`.
+
 ## How to preview Phase 1
 
 You only need a browser. No Termux, VPS, or paid hosting is required for this phase.
@@ -190,6 +268,15 @@ kryvex-mini-app/
     js/app.js
     assets/kryvex-mascot.jpg
   backend/
+    main.py
+    core/config.py
+    core/telegram_auth.py
+    core/security.py
+    core/rate_limit.py
+    api/deps.py
+    api/schemas.py
+    api/routes/health.py
+    api/routes/auth.py
     db/base.py
     db/session.py
     db/models.py
@@ -201,8 +288,10 @@ kryvex-mini-app/
     versions/0001_initial_kryvex_schema.py
   tests/frontend/test_phase1_frontend.mjs
   tests/database/test_phase3_database.py
+  tests/backend/test_phase4_auth.py
   .github/workflows/frontend-tests.yml
   .github/workflows/database-tests.yml
+  .github/workflows/backend-tests.yml
   alembic.ini
   requirements.txt
   pytest.ini
@@ -211,20 +300,20 @@ kryvex-mini-app/
   README.md
 ```
 
-Folders for the FastAPI app, bot, and admin dashboard will be added in later phases.
+Folders for the Telegram bot and admin dashboard will be added in later phases.
 
 ## Configuration
 
 `frontend/js/config.js` holds Phase 1 constants:
 
-- `API_BASE_URL: null` until Phase 4
-- Tap reward `1`, daily limit `1,000`
+- `API_BASE_URL: null` until the frontend is wired to the live API in a later phase
+- Tap reward `1`. The preview UI still displays a local 1,000-tap counter; the backend rule is now unlimited slow taps
 - Hourly earning `100` pts, max `8` hours
 - Daily check-in `500` pts
 - Qualified referral reward `2,000` pts
 - Social accounts named **KRYVEX Bot** with `url: null` (URLs will be added when you provide them)
 
-`.env.example` lists placeholder keys only, including `DATABASE_URL`. Do not put real tokens in the repo.
+`.env.example` lists placeholder keys only, including `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `JWT_SECRET_KEY`, and `CORS_ORIGINS`. Do not put real tokens in the repo.
 
 ## Testing Phase 1
 
@@ -241,13 +330,13 @@ Chrome must be available on the machine (`google-chrome` or `chromium`), or set 
 
 ## Known limitations (honest)
 
-- There is no FastAPI backend, Telegram authentication, bot connection, or admin dashboard yet (Phases 4, 11, and 12).
-- Preview taps, check-ins, daily tasks, and earning in the frontend still use a local, clearly labeled preview ledger. Server verification starts in later phases.
+- The frontend preview still uses a local, clearly labeled ledger. It is not yet wired to the Phase 4 API, so preview taps, check-ins, and earning are still local.
+- Server-validated taps, hourly earning, tasks, social verification, referrals, and the leaderboard are not implemented yet (Phases 5–10).
 - Automatic earning in the frontend preview uses the device clock. Server timestamps will govern rewards in Phase 6.
-- Social follow/subscribe cannot be verified yet. Link clicks are not proof of completion. Official account URLs are still unset.
-- Referral links, live leaderboards, and official user accounts depend on later phases.
+- Social follow/subscribe cannot be verified yet. Link clicks are not proof of completion. Official account URLs will be stored in Phase 8.
+- There is no admin dashboard or Telegram bot runner yet (Phases 11 and 12).
 - Free hosting in a later phase will not guarantee 24/7 uptime. That will be explained when we choose a host.
 
 ## Next step
 
-Phase 4 (FastAPI backend and Telegram authentication) starts only after Phase 3 is approved.
+Phase 5 (Tap-to-Earn endpoints, including the unlimited slow-tap rule) starts only after Phase 4 is approved.

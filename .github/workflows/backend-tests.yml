@@ -1,0 +1,59 @@
+name: Backend tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Phase 3+4 PostgreSQL and API tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kryvex
+          POSTGRES_PASSWORD: kryvex
+          POSTGRES_DB: kryvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://kryvex:kryvex@localhost:5432/kryvex_test
+      TELEGRAM_BOT_TOKEN: kryvex-test-bot-token-phase4-not-real
+      JWT_SECRET_KEY: kryvex-phase4-test-jwt-secret-key-do-not-use-in-production
+      JWT_ALGORITHM: HS256
+      JWT_EXPIRE_MINUTES: "1440"
+      TELEGRAM_AUTH_MAX_AGE_SECONDS: "300"
+      RATE_LIMIT_AUTH_PER_MINUTE: "20"
+      CORS_ORIGINS: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Seed default settings, tasks, and social accounts
+        run: python -m backend.db.seed
+
+      - name: Run database and backend tests
+        run: pytest -v tests/database/ tests/backend/
