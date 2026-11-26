@@ -1,0 +1,58 @@
+name: Database tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  database-tests:
+    name: Phase 3 PostgreSQL tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kryvex
+          POSTGRES_PASSWORD: kryvex
+          POSTGRES_DB: kryvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://kryvex:kryvex@localhost:5432/kryvex_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Downgrade migrations
+        run: alembic downgrade base
+
+      - name: Re-apply migrations
+        run: alembic upgrade head
+
+      - name: Seed default settings, tasks, and social accounts
+        run: python -m backend.db.seed
+
+      - name: Run Phase 3 database tests
+        run: pytest -v tests/database/

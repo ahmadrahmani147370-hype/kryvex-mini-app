@@ -29,3 +29,7 @@ preview-shots/
 .vscode/
 *.log
 *.swp
+
+# Local PostgreSQL data directories (never commit)
+.pgdata/
+pgdata/

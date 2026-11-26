@@ -1,0 +1,7 @@
+# KRYVEX backend (Phase 3 — database layer)
+# FastAPI and Telegram libraries will be added in later phases.
+SQLAlchemy>=2.0,<3
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
+python-dotenv>=1.0,<2
+pytest>=8,<9
