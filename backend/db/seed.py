@@ -65,6 +65,16 @@ DEFAULT_SYSTEM_SETTINGS: list[dict] = [
         "description": "Points awarded to the referrer when a referral qualifies.",
     },
     {
+        "key": "referral_min_active_days",
+        "value": 3,
+        "description": "Distinct UTC active days required before a referral can qualify.",
+    },
+    {
+        "key": "referral_min_taps",
+        "value": 100,
+        "description": "Minimum valid taps required to qualify when the referred user has no verified mission.",
+    },
+    {
         "key": "proposed_total_supply",
         "value": 1_000_000_000,
         "description": (

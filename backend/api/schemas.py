@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class TelegramAuthRequest(BaseModel):
     init_data: str = Field(..., min_length=1)
+    start_param: str | None = Field(default=None, max_length=128)
 
 
 class BalanceSummary(BaseModel):
@@ -246,3 +247,168 @@ class SocialClaimResponse(BaseModel):
     current_points: int
     transaction_id: int
     verified_at: datetime | None = None
+
+
+
+# --- Phase 9: referrals ---
+
+
+class ReferralInviteItem(BaseModel):
+    id: int
+    display_name: str
+    status: str
+    active_days: int
+    created_at: datetime
+
+
+class ReferralCriteria(BaseModel):
+    min_active_days: int
+    min_taps: int
+    reward_points: int
+
+
+class ReferralSummary(BaseModel):
+    referral_code: str
+    referral_link: str | None
+    referral_link_message: str
+    invited_count: int
+    qualified_count: int
+    total_referral_rewards: int
+    criteria: ReferralCriteria
+    invites: list[ReferralInviteItem]
+
+
+class ReferralEvaluateResponse(BaseModel):
+    invited_count: int
+    qualified_count: int
+    total_referral_rewards: int
+    evaluated: int
+    newly_rewarded: int
+
+
+# --- Phase 10: leaderboard and profile ---
+
+
+class LeaderboardEntry(BaseModel):
+    rank: int
+    user_id: int
+    username: str | None
+    first_name: str | None
+    points: int
+
+
+class CurrentUserRank(BaseModel):
+    rank: int | None
+    points: int
+    username: str | None
+
+
+class LeaderboardResponse(BaseModel):
+    period: str
+    current_user_rank: CurrentUserRank
+    entries: list[LeaderboardEntry]
+
+
+class ProfileReferralStats(BaseModel):
+    invited: int
+    qualified: int
+    total_rewards: int
+
+
+class ProfileTaskHistoryItem(BaseModel):
+    kind: str
+    title: str
+    points_awarded: int | None = None
+    status: str | None = None
+    at: datetime
+
+
+class ProfileResponse(BaseModel):
+    telegram_id: int
+    username: str | None
+    first_name: str | None
+    last_name: str | None
+    referral_code: str
+    current_points: int
+    total_earned: int
+    total_taps: int
+    referral_stats: ProfileReferralStats
+    checkin_history: list[CheckinHistoryItem]
+    task_history: list[ProfileTaskHistoryItem]
+    created_at: datetime
+
+
+# --- Phase 11: admin ---
+
+
+class AdminLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+class AdminLoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    role: str
+    username: str
+
+
+class AdminUserStatusRequest(BaseModel):
+    status: Literal["active", "suspended", "banned"]
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+class AdminSettingsPatchRequest(BaseModel):
+    tap_reward: int | None = None
+    daily_tap_limit: int | None = None
+    tap_cooldown_ms: int | None = None
+    max_taps_per_minute: int | None = None
+    hourly_earn_rate: int | None = None
+    max_earn_hours: int | None = None
+    daily_checkin_reward: int | None = None
+    referral_reward: int | None = None
+    referral_min_active_days: int | None = None
+    referral_min_taps: int | None = None
+    # Allow explicitly setting daily_tap_limit back to unlimited.
+    clear_daily_tap_limit: bool = False
+
+
+class AdminTaskCreateRequest(BaseModel):
+    slug: str = Field(..., min_length=1, max_length=80)
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(..., min_length=1, max_length=2000)
+    category: Literal["daily", "mission", "social", "custom"] = "custom"
+    reward_points: int = Field(..., ge=0)
+    is_repeatable_daily: bool = True
+    is_active: bool = True
+    sort_order: int = 100
+
+
+class AdminTaskPatchRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    category: Literal["daily", "mission", "social", "custom"] | None = None
+    reward_points: int | None = Field(default=None, ge=0)
+    is_repeatable_daily: bool | None = None
+    is_active: bool | None = None
+    sort_order: int | None = None
+
+
+class AdminSocialAccountUpsertRequest(BaseModel):
+    platform: SocialPlatform | None = None
+    account_name: str | None = Field(default=None, max_length=200)
+    account_url: str | None = Field(default=None, max_length=500)
+    reward_points: int | None = Field(default=None, ge=0)
+    verification_mode: Literal[
+        "backend_bot_check",
+        "official_api",
+        "manual_review",
+        "unavailable_for_auto_verification",
+    ] | None = None
+    is_enabled: bool | None = None
+
+
+class AdminSocialReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    reason: str | None = Field(default=None, max_length=500)

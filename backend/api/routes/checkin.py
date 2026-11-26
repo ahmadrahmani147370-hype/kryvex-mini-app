@@ -16,6 +16,7 @@ from backend.api.schemas import (
     CheckinStatusResponse,
 )
 from backend.db.ledger import credit_user_points
+from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import DailyCheckin, User
 from backend.services.game_settings import load_game_settings
 
@@ -135,6 +136,7 @@ def claim_daily_checkin(
             detail="Daily check-in has already been claimed today.",
         ) from exc
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     balance = get_user_balance(db, current_user)
     return CheckinClaimResponse(
         claimed_today=True,

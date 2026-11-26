@@ -114,3 +114,15 @@ export function haptic(kind = "impact") {
     /* haptics are best-effort */
   }
 }
+
+
+/**
+ * Optional Mini App start_param from the Telegram SDK (display / helper only).
+ * The backend prefers the signed initData start_param when present.
+ */
+export function getStartParam() {
+  const wa = getWebApp();
+  if (!wa || !wa.initDataUnsafe) return "";
+  const value = wa.initDataUnsafe.start_param;
+  return typeof value === "string" ? value : "";
+}

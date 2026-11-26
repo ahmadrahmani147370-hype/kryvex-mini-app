@@ -90,17 +90,18 @@
 
         <article class="card taps-card">
           <div class="taps-head">
-            <span>Remaining Taps Today</span>
-            <strong data-testid="remaining-taps">1,000 / 1,000</strong>
+            <span>Tap Pace</span>
+            <strong data-testid="remaining-taps">Unlimited · Slow Pace</strong>
           </div>
+          <p class="muted" data-testid="tap-cooldown" style="margin-top:8px">Ready · 2s cooldown</p>
           <div
             class="progress"
             id="taps-progress"
             role="progressbar"
             aria-label="Remaining daily taps"
             aria-valuemin="0"
-            aria-valuemax="1000"
-            aria-valuenow="1000"
+            aria-valuemax="100"
+            aria-valuenow="100"
             data-testid="taps-progress"
           >
             <div class="progress-fill" id="taps-progress-fill"></div>
@@ -160,12 +161,12 @@
           <h2>Tap-to-Earn</h2>
           <ul class="rules-list">
             <li>Each valid tap earns 1 game point.</li>
-            <li>Daily limit: 1,000 valid taps.</li>
+            <li>Unlimited taps at a slow pace (about 1 valid tap every 2 seconds).</li>
             <li>Rewards are validated on the server in Phase 5. This screen is a Phase 1 preview.</li>
           </ul>
           <div class="taps-head" style="margin-top:12px">
             <span>Remaining today</span>
-            <strong data-testid="earn-remaining-taps">1,000 / 1,000</strong>
+            <strong data-testid="earn-remaining-taps">Unlimited · Slow Pace</strong>
           </div>
         </article>
 
@@ -238,7 +239,7 @@
 
         <article class="card" id="social-tasks" data-testid="social-tasks">
           <h2>Social Media Tasks</h2>
-          <p class="muted range-note">Official account URLs have not been provided yet. Action buttons will not open invented links. Claims never self-verify and never award points without backend verification.</p>
+          <p class="muted range-note">Official KRYVEX accounts are linked below. Opening a link is not proof of a follow or subscribe. Claims never self-verify and never award points without official verification.</p>
 
           <!-- YouTube -->
           <article class="social-card social-youtube" data-testid="social-youtube" data-platform="youtube">
@@ -261,7 +262,7 @@
               <span class="status-pill status-not-started" data-testid="social-youtube-status">Not started</span>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn btn-secondary" data-testid="social-youtube-action" data-social-action="youtube">Subscribe</button>
+              <button type="button" class="btn btn-secondary" data-testid="social-youtube-action" data-social-action="youtube" data-official-url="https://youtube.com/@kryvexbot">Subscribe</button>
               <button type="button" class="btn btn-primary" data-testid="social-youtube-claim" data-social-claim="youtube">Claim</button>
             </div>
           </article>
@@ -286,7 +287,7 @@
               <span class="status-pill status-not-started" data-testid="social-x-status">Not started</span>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn btn-secondary" data-testid="social-x-action" data-social-action="x">Follow</button>
+              <button type="button" class="btn btn-secondary" data-testid="social-x-action" data-social-action="x" data-official-url="https://x.com/KRYVEXBOTBOT">Follow</button>
               <button type="button" class="btn btn-primary" data-testid="social-x-claim" data-social-claim="x">Claim</button>
             </div>
           </article>
@@ -313,7 +314,7 @@
               <span class="status-pill status-not-started" data-testid="social-tiktok-status">Not started</span>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn btn-secondary" data-testid="social-tiktok-action" data-social-action="tiktok">Follow</button>
+              <button type="button" class="btn btn-secondary" data-testid="social-tiktok-action" data-social-action="tiktok" data-official-url="https://www.tiktok.com/@kryvexbot">Follow</button>
               <button type="button" class="btn btn-primary" data-testid="social-tiktok-claim" data-social-claim="tiktok">Claim</button>
             </div>
           </article>
@@ -339,7 +340,7 @@
               <span class="status-pill status-not-started" data-testid="social-telegram-status">Not started</span>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn btn-secondary" data-testid="social-telegram-action" data-social-action="telegram">Start Bot</button>
+              <button type="button" class="btn btn-secondary" data-testid="social-telegram-action" data-social-action="telegram" data-official-url="https://t.me/KRYVEX147">Start Bot</button>
               <button type="button" class="btn btn-primary" data-testid="social-telegram-claim" data-social-claim="telegram">Claim</button>
             </div>
           </article>

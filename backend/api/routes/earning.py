@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from backend.api.deps import get_current_user, get_db, get_user_balance
 from backend.api.schemas import EarningCollectResponse, EarningStatusResponse
 from backend.db.ledger import credit_user_points
+from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import EarningSession, User
 from backend.services.game_settings import load_game_settings
 
@@ -135,6 +136,7 @@ def start_earning_session(
             detail="An active earning session already exists.",
         ) from exc
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     return _public_status(
         session_row,
         hourly_rate=session_row.hourly_rate,
@@ -183,6 +185,7 @@ def collect_earning_session(
     session_row.points_collected = accumulated
     db.flush()
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     balance = get_user_balance(db, current_user)
     return EarningCollectResponse(
         session_id=session_row.id,

@@ -1,60 +1,60 @@
 /**
- * KRYVEX Phase 1 — REST client interface for the future FastAPI backend.
+ * KRYVEX REST client for the FastAPI backend.
  *
- * Phase 1 runs in Local Preview Mode because CONFIG.API_BASE_URL is null.
- * Nothing in this module fabricates server responses. Callers must use
- * isBackendConnected() and keep preview data clearly labeled.
+ * Local Preview Mode stays active when no API base is configured or when
+ * Telegram initData is missing. Live mode authenticates with
+ * POST /api/v1/auth/telegram and then sends a Bearer JWT.
  */
-import { CONFIG } from "./config.js";
-import { getInitDataForAuthHeader } from "./telegram.js";
+import { resolveLiveApiBaseUrl } from "./config.js";
+import { getInitDataForAuthHeader, getStartParam } from "./telegram.js";
+
+let apiBaseUrl = null;
+let accessToken = null;
+
+export function configureApi({ baseUrl, token } = {}) {
+  if (baseUrl !== undefined) apiBaseUrl = baseUrl;
+  if (token !== undefined) accessToken = token;
+}
 
 export function isBackendConnected() {
-  return typeof CONFIG.API_BASE_URL === "string" && CONFIG.API_BASE_URL.length > 0;
+  return apiBaseUrl !== null;
 }
 
 export function getApiBaseUrl() {
-  return isBackendConnected() ? CONFIG.API_BASE_URL : null;
+  return isBackendConnected() ? apiBaseUrl : null;
 }
 
 function previewError(path) {
   const err = new Error(
-    `Backend not connected (Phase 1 Local Preview Mode). Endpoint ${path} is reserved for Phase 4+.`,
+    `Backend not connected (Local Preview Mode). Endpoint ${path} is reserved for the live API.`,
   );
   err.code = "PREVIEW_MODE";
   err.path = path;
   return err;
 }
 
-async function request(path, { method = "GET", body = undefined } = {}) {
+async function request(path, { method = "GET", body = undefined, auth = true } = {}) {
   if (!isBackendConnected()) {
     throw previewError(path);
   }
 
-  const headers = {
-    Accept: "application/json",
-  };
-
-  // Phase 4 will send the raw Telegram initData. initDataUnsafe is never attached.
-  const initData = getInitDataForAuthHeader();
-  if (initData) {
-    headers.Authorization = `tma ${initData}`;
+  const headers = { Accept: "application/json" };
+  if (auth && accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
   }
-
   const init = { method, headers };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
 
-  const url = `${CONFIG.API_BASE_URL}${path}`;
-  const res = await fetch(url, init);
+  const prefix = `${apiBaseUrl}/api/v1`;
+  const res = await fetch(`${prefix}${path}`, init);
   const contentType = res.headers.get("content-type") || "";
-  const payload = contentType.includes("application/json")
-    ? await res.json()
-    : await res.text();
-
+  const payload = contentType.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
-    const err = new Error(`Request to ${path} failed with ${res.status}`);
+    const detail = payload && payload.detail ? payload.detail : `Request to ${path} failed with ${res.status}`;
+    const err = new Error(typeof detail === "string" ? detail : `Request to ${path} failed with ${res.status}`);
     err.status = res.status;
     err.payload = payload;
     throw err;
@@ -62,22 +62,35 @@ async function request(path, { method = "GET", body = undefined } = {}) {
   return payload;
 }
 
-/**
- * Endpoint wrappers matching the planned FastAPI surface.
- * These throw in Phase 1 (preview mode) and become live in Phase 4+.
- */
 export const api = {
-  authTelegram(initData) {
-    return request("/auth/telegram", { method: "POST", body: { initData } });
+  authTelegram(initData, startParam) {
+    const body = { init_data: initData };
+    if (startParam) body.start_param = startParam;
+    return request("/auth/telegram", { method: "POST", body, auth: false });
+  },
+  me() {
+    return request("/auth/me");
+  },
+  publicConfig() {
+    return request("/config/public", { auth: false });
+  },
+  tapStatus() {
+    return request("/taps/status");
   },
   tap(payload) {
     return request("/taps", { method: "POST", body: payload ?? {} });
+  },
+  earningStatus() {
+    return request("/earning/status");
   },
   startEarning() {
     return request("/earning/start", { method: "POST", body: {} });
   },
   collectEarning() {
     return request("/earning/collect", { method: "POST", body: {} });
+  },
+  checkinStatus() {
+    return request("/checkin/status");
   },
   checkin() {
     return request("/checkin", { method: "POST", body: {} });
@@ -86,16 +99,22 @@ export const api = {
     return request("/tasks");
   },
   claimTask(taskId) {
-    return request("/tasks", { method: "POST", body: { taskId } });
+    return request(`/tasks/${taskId}/claim`, { method: "POST", body: {} });
   },
   getSocialTasks() {
     return request("/social-tasks");
   },
+  submitSocialTask(platform, payload) {
+    return request(`/social-tasks/${platform}/submit`, { method: "POST", body: payload ?? {} });
+  },
   claimSocialTask(platform) {
-    return request("/social-tasks", { method: "POST", body: { platform } });
+    return request(`/social-tasks/${platform}/claim`, { method: "POST", body: {} });
   },
   getReferrals() {
     return request("/referrals");
+  },
+  evaluateReferrals() {
+    return request("/referrals/evaluate", { method: "POST", body: {} });
   },
   getLeaderboard(period) {
     const query = period ? `?period=${encodeURIComponent(period)}` : "";
@@ -108,5 +127,17 @@ export const api = {
     return request("/transactions");
   },
 };
+
+export async function connectLiveBackend() {
+  const initData = getInitDataForAuthHeader();
+  const base = resolveLiveApiBaseUrl(Boolean(initData));
+  if (base === null || !initData) {
+    return null;
+  }
+  configureApi({ baseUrl: base });
+  const auth = await api.authTelegram(initData, getStartParam());
+  configureApi({ token: auth.access_token });
+  return auth;
+}
 
 export default api;

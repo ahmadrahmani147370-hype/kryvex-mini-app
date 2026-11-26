@@ -38,3 +38,69 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: node tests/frontend/test_phase1_frontend.mjs
+
+  admin-ui-tests:
+    name: Phase 11 admin UI tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kryvex
+          POSTGRES_PASSWORD: kryvex
+          POSTGRES_DB: kryvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://kryvex:kryvex@localhost:5432/kryvex_test
+      TELEGRAM_BOT_TOKEN: kryvex-test-bot-token-phase4-not-real
+      JWT_SECRET_KEY: kryvex-phase4-test-jwt-secret-key-do-not-use-in-production
+      JWT_ALGORITHM: HS256
+      JWT_EXPIRE_MINUTES: "1440"
+      ADMIN_JWT_EXPIRE_MINUTES: "480"
+      TELEGRAM_WEBHOOK_SECRET: kryvex-test-webhook-secret-not-real
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Seed default settings, tasks, and social accounts
+        run: python -m backend.db.seed
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tests/frontend/package-lock.json
+
+      - name: Install frontend test dependencies
+        working-directory: tests/frontend
+        run: npm ci
+
+      - name: Install Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Run admin UI tests
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: node tests/frontend/test_admin_ui.mjs

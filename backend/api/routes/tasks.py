@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from backend.api.deps import get_current_user, get_db, get_user_balance
 from backend.api.schemas import TaskClaimResponse, TaskItem, TaskListResponse
 from backend.db.ledger import credit_user_points
+from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import Tap, Task, TaskClaim, User
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -155,6 +156,7 @@ def claim_task(
             detail="This task has already been claimed for the current period.",
         ) from exc
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     balance = get_user_balance(db, current_user)
     return TaskClaimResponse(
         task_id=task.id,

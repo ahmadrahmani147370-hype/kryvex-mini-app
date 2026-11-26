@@ -155,7 +155,8 @@ export function derive(state) {
     }
   }
 
-  const remainingTaps = Math.max(0, CONFIG.DAILY_TAP_LIMIT - tapsToday);
+  const dailyLimit = CONFIG.DAILY_TAP_LIMIT;
+  const remainingTaps = dailyLimit == null ? null : Math.max(0, dailyLimit - tapsToday);
   const checkinClaimedToday = checkinDates.includes(today);
 
   return {
@@ -268,7 +269,7 @@ export const store = {
 
   recordTap() {
     const snapshot = derive(state);
-    if (snapshot.remainingTaps <= 0) {
+    if (snapshot.remainingTaps !== null && snapshot.remainingTaps <= 0) {
       return { ok: false, reason: "limit", snapshot };
     }
     this.appendTransaction({

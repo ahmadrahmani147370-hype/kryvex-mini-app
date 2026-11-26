@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090714" />
+  <meta name="color-scheme" content="dark" />
+  <title>KRYVEX Admin</title>
+  <link rel="icon" href="assets/kryvex-mascot.jpg" type="image/jpeg" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="app-header">
+      <div class="brand">
+        <img src="assets/kryvex-mascot.jpg" alt="KRYVEX mascot" class="brand-mascot" id="admin-mascot" width="44" height="44" draggable="false" />
+        <div>
+          <h1 class="wordmark">KRYVEX Admin</h1>
+          <p class="tagline">Mobile dashboard</p>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="logout-btn" data-testid="logout-btn" hidden>Log out</button>
+    </header>
+
+    <main class="app-main" id="app-main">
+      <section id="view-login" class="view is-active" data-testid="view-login">
+        <article class="card login-card">
+          <h2>Admin sign in</h2>
+          <p class="muted">Use the admin username created with <code>python -m backend.db.create_admin</code>. Passwords are never stored in the app source.</p>
+          <form id="login-form" data-testid="login-form">
+            <label>
+              Username
+              <input type="text" id="login-username" data-testid="login-username" name="username" autocomplete="username" required />
+            </label>
+            <label>
+              Password
+              <input type="password" id="login-password" data-testid="login-password" name="password" autocomplete="current-password" required />
+            </label>
+            <button type="submit" class="btn btn-primary" data-testid="login-submit">Sign in</button>
+            <p class="form-error" id="login-error" data-testid="login-error" hidden></p>
+          </form>
+        </article>
+      </section>
+
+      <section id="dashboard" hidden data-testid="dashboard">
+        <nav class="admin-nav" aria-label="Admin sections">
+          <button type="button" class="nav-tab is-active" data-tab="analytics" data-testid="tab-analytics">Analytics</button>
+          <button type="button" class="nav-tab" data-tab="users" data-testid="tab-users">Users</button>
+          <button type="button" class="nav-tab" data-tab="game" data-testid="tab-game">Game</button>
+          <button type="button" class="nav-tab" data-tab="social" data-testid="tab-social">Social</button>
+          <button type="button" class="nav-tab" data-tab="transactions" data-testid="tab-transactions">Transactions</button>
+          <button type="button" class="nav-tab" data-tab="audit" data-testid="tab-audit">Audit</button>
+        </nav>
+
+        <section class="panel is-active" data-panel="analytics" data-testid="panel-analytics">
+          <div class="stats-grid" id="analytics-grid" data-testid="analytics-grid">
+            <div class="stat"><div class="stat-value" data-metric="total_users">—</div><div class="stat-label">Registered users</div></div>
+            <div class="stat"><div class="stat-value" data-metric="dau">—</div><div class="stat-label">DAU (24h)</div></div>
+            <div class="stat"><div class="stat-value" data-metric="wau">—</div><div class="stat-label">WAU (7d)</div></div>
+            <div class="stat"><div class="stat-value" data-metric="total_points_distributed">—</div><div class="stat-label">Points distributed</div></div>
+            <div class="stat"><div class="stat-value" data-metric="total_taps">—</div><div class="stat-label">Total taps</div></div>
+            <div class="stat"><div class="stat-value" data-metric="suspicious_accounts">—</div><div class="stat-label">Suspicious accounts</div></div>
+          </div>
+          <article class="card" id="analytics-extra"></article>
+        </section>
+
+        <section class="panel" data-panel="users" data-testid="panel-users" hidden>
+          <article class="card">
+            <form id="user-search-form" class="search-row">
+              <input type="search" id="user-search" data-testid="user-search" placeholder="Search username, name, or ID" />
+              <select id="user-status-filter" data-testid="user-status-filter">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="banned">Banned</option>
+              </select>
+              <button type="submit" class="btn btn-secondary">Search</button>
+            </form>
+            <div id="user-list" data-testid="user-list" class="list"></div>
+            <div id="user-detail" data-testid="user-detail" class="detail" hidden></div>
+          </article>
+        </section>
+
+        <section class="panel" data-panel="game" data-testid="panel-game" hidden>
+          <article class="card">
+            <h2>Game settings</h2>
+            <form id="settings-form" data-testid="settings-form" class="settings-form"></form>
+            <button type="submit" form="settings-form" class="btn btn-primary">Save settings</button>
+          </article>
+          <article class="card">
+            <h2>Tasks</h2>
+            <div id="task-list" data-testid="task-list" class="list"></div>
+            <form id="task-create-form" data-testid="task-create-form" class="settings-form">
+              <h3>Create task</h3>
+              <label>Slug <input name="slug" required /></label>
+              <label>Title <input name="title" required /></label>
+              <label>Description <textarea name="description" required></textarea></label>
+              <label>Category
+                <select name="category">
+                  <option value="daily">daily</option>
+                  <option value="mission">mission</option>
+                  <option value="custom">custom</option>
+                </select>
+              </label>
+              <label>Reward points <input name="reward_points" type="number" min="0" value="500" required /></label>
+              <button type="submit" class="btn btn-secondary">Add task</button>
+            </form>
+          </article>
+        </section>
+
+        <section class="panel" data-panel="social" data-testid="panel-social" hidden>
+          <article class="card">
+            <h2>Official accounts</h2>
+            <div id="social-accounts" data-testid="social-accounts" class="list"></div>
+          </article>
+          <article class="card">
+            <h2>Pending verifications</h2>
+            <div id="social-pending" data-testid="social-pending" class="list"></div>
+          </article>
+        </section>
+
+        <section class="panel" data-panel="transactions" data-testid="panel-transactions" hidden>
+          <article class="card">
+            <form id="tx-search-form" class="search-row">
+              <input type="search" id="tx-search" placeholder="Search user or description" />
+              <input type="text" id="tx-type" placeholder="Type (optional)" />
+              <button type="submit" class="btn btn-secondary">Search</button>
+              <button type="button" class="btn btn-primary" id="tx-export" data-testid="tx-export">Export CSV</button>
+            </form>
+            <div id="tx-list" data-testid="tx-list" class="list"></div>
+          </article>
+        </section>
+
+        <section class="panel" data-panel="audit" data-testid="panel-audit" hidden>
+          <article class="card">
+            <h2>Audit log</h2>
+            <div id="audit-list" data-testid="audit-list" class="list"></div>
+          </article>
+        </section>
+      </section>
+    </main>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="js/admin.js"></script>
+</body>
+</html>

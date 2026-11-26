@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from backend.api.deps import get_current_user, get_db, get_user_balance
 from backend.api.schemas import TapRequest, TapResponse, TapStatusResponse
 from backend.db.ledger import credit_user_points
+from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import Balance, Tap, Transaction, User
 from backend.services.fraud import record_rate_violation
 from backend.services.game_settings import GameSettings, load_game_settings
@@ -322,6 +323,7 @@ def submit_taps(
     next_allowed, remaining = _cooldown_state(
         last_tap_at, now, settings.tap_cooldown_ms
     )
+    maybe_evaluate_referral_for_user(db, current_user.id)
     return TapResponse(
         accepted=True,
         idempotent=not created,

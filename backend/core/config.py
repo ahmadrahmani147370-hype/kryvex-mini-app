@@ -31,13 +31,20 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = ""
     TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_BOT_USERNAME: str = ""
     TELEGRAM_CHANNEL_ID: str = ""
+    TELEGRAM_MINI_APP_SHORT_NAME: str = ""
+    MINI_APP_URL: str = ""
+    TELEGRAM_WEBHOOK_SECRET: str = ""
     JWT_SECRET_KEY: str = ""
+    ADMIN_SESSION_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 1440
+    ADMIN_JWT_EXPIRE_MINUTES: int = 480
     TELEGRAM_AUTH_MAX_AGE_SECONDS: int = 300
     CORS_ORIGINS: str = ""
     RATE_LIMIT_AUTH_PER_MINUTE: int = Field(default=20, ge=1)
+    RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE: int = Field(default=10, ge=1)
 
     def require_telegram_bot_token(self) -> str:
         token = (self.TELEGRAM_BOT_TOKEN or "").strip()
@@ -57,6 +64,31 @@ class Settings(BaseSettings):
             )
         return secret
 
+    def require_admin_secret(self) -> str:
+        """Prefer ADMIN_SESSION_SECRET when set; otherwise reuse JWT_SECRET_KEY."""
+        secret = (self.ADMIN_SESSION_SECRET or "").strip()
+        if secret:
+            return secret
+        return self.require_jwt_secret()
+
+    def telegram_bot_username(self) -> str | None:
+        """Return a cleaned bot username, or None. Never invents a username."""
+        raw = (self.TELEGRAM_BOT_USERNAME or "").strip().lstrip("@")
+        return raw or None
+
+    def mini_app_url(self) -> str | None:
+        raw = (self.MINI_APP_URL or "").strip()
+        return raw or None
+
+    def require_webhook_secret(self) -> str:
+        secret = (self.TELEGRAM_WEBHOOK_SECRET or "").strip()
+        if not secret:
+            raise MissingSecretError(
+                "TELEGRAM_WEBHOOK_SECRET is not set. Configure the webhook secret "
+                "before accepting Telegram bot updates."
+            )
+        return secret
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
@@ -64,6 +96,10 @@ class Settings(BaseSettings):
     @property
     def jwt_expire_seconds(self) -> int:
         return int(self.JWT_EXPIRE_MINUTES) * 60
+
+    @property
+    def admin_jwt_expire_seconds(self) -> int:
+        return int(self.ADMIN_JWT_EXPIRE_MINUTES) * 60
 
 
 @lru_cache

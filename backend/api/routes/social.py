@@ -24,6 +24,7 @@ from backend.api.schemas import (
     SocialTaskListResponse,
 )
 from backend.db.ledger import credit_user_points
+from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import SocialAccount, SocialTaskVerification, User
 from backend.services.telegram_verify import TelegramVerificationOutcome, verify_telegram_membership
 
@@ -195,6 +196,7 @@ def submit_social_task(
             verification.rejection_reason = outcome.reason
         db.flush()
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     balance = get_user_balance(db, current_user)
     return SocialSubmitResponse(
         platform=account.platform,
@@ -260,6 +262,7 @@ def claim_social_task(
             detail="This social task reward has already been claimed.",
         ) from exc
 
+    maybe_evaluate_referral_for_user(db, current_user.id)
     balance = get_user_balance(db, current_user)
     return SocialClaimResponse(
         platform=account.platform,

@@ -10,8 +10,16 @@ KRYVEX is a Telegram Mini App tap-to-earn game. This repository is being built i
 - Phase 2 — GitHub repository and initial push: **complete**
 - Phase 3 — PostgreSQL database schema, Alembic migrations, and real database tests: **complete**
 - Phase 4 — FastAPI backend and Telegram Mini App authentication: **complete**
+- Phase 5 — Tap-to-Earn (unlimited slow pace): **complete**
+- Phase 6 — Automatic hourly earning: **complete**
+- Phase 7 — Daily check-in and tasks: **complete**
+- Phase 8 — Social media tasks and official account URLs: **complete**
+- Phase 9 — Referral system: **complete**
+- Phase 10 — Leaderboard and user profile: **complete**
+- Phase 11 — Mobile-friendly admin dashboard: **complete**
+- Phase 12 — Official Telegram bot webhook and notifications: **complete**
 
-Later phases (not built yet): server-validated taps, hourly earning, tasks, social verification, referrals, leaderboard, admin dashboard, Telegram bot wiring, and deployment.
+Remaining work: Phase 13 (deployment blueprints / Android hosting guide) and Phase 14 (final end-to-end audit).
 
 ## Branding
 
@@ -407,7 +415,7 @@ Chrome must be available on the machine (`google-chrome` or `chromium`), or set 
 
 ## Known limitations (honest)
 
-- The frontend preview still uses a local, clearly labeled ledger. It is not yet wired to the live Phase 5–8 APIs, so preview taps, check-ins, earning, and social cards are still local.
+- Local Preview Mode is used when the Mini App is opened without Telegram `initData`. Inside Telegram, the frontend authenticates with `POST /api/v1/auth/telegram` and talks to the live APIs.
 - YouTube, X, and TikTok follows are not auto-verified. Submitting a social task only places it in manual review. Opening a link is not proof of completion and never awards points.
 - Telegram channel verification needs a recorded bot `/start` or `TELEGRAM_BOT_TOKEN` plus `TELEGRAM_CHANNEL_ID` for official `getChatMember` checks. The official bot username is still unset.
 - Referrals, the live leaderboard, the admin dashboard, Telegram bot runtime, and production hosting are not implemented yet (Phases 9–14).
@@ -416,3 +424,61 @@ Chrome must be available on the machine (`google-chrome` or `chromium`), or set 
 ## Next step
 
 Phase 9 (Referral system) is the next milestone after Phases 5–8.
+
+
+## Phases 9–12 — Referrals, leaderboard, admin, and Telegram bot
+
+### Phase 9 — Referral system
+
+- New Mini App users can be attributed from a Telegram `start_param` such as `ref_<code>` or `<code>`.
+- Self-referrals and unknown codes are ignored.
+- Qualification requires 3 distinct UTC active days and either 100 valid taps or 1 verified mission, with no confirmed abuse (`users.status != active` or `fraud_scores.score >= 80` flags the referral instead of rewarding it).
+- A qualifying referral credits the referrer **2,000 points once**, using the ledger idempotency key `referral_bonus:{referral.id}`.
+- Suspicious bursts (more than 10 referrals in 1 hour) raise the referrer's fraud score but never auto-ban the account.
+- `GET /api/v1/referrals` returns the player's code, invited/qualified counts, and an official `https://t.me/<bot>?start=ref_<code>` link only when `TELEGRAM_BOT_USERNAME` is configured. A bot username is never invented.
+
+### Phase 10 — Leaderboard and profile
+
+- `GET /api/v1/leaderboard?period=daily|weekly|all_time` ranks active users from PostgreSQL (all-time uses `balances.total_earned`; daily/weekly sum positive ledger amounts).
+- `GET /api/v1/profile` returns points, taps, referral stats, and the last 30 check-in and task/social history items.
+
+### Phase 11 — Admin dashboard
+
+- Admin passwords are hashed with stdlib `hashlib.scrypt`. Create or rotate an admin with `python -m backend.db.create_admin`.
+- Admin JWTs use `typ="admin"` and cannot be used as player tokens.
+- The API covers analytics, user search/ban/suspend/unban, game settings, tasks, official social accounts, social verification review, transaction CSV export, fraud accounts, and an immutable audit log.
+- A mobile-friendly dashboard lives at `/admin` (same purple-gold KRYVEX identity, official mascot emblem) and is designed for an Android phone browser.
+
+### Phase 12 — Official Telegram bot
+
+- `POST /api/v1/bot/webhook` is protected by `X-Telegram-Bot-Api-Secret-Token`.
+- `/start` and `/start ref_<code>` register the Telegram user if needed, record referral attribution, store a `TelegramBotEvent(event_type="start")` for the Telegram social task, and send a welcome message with an **Open KRYVEX Game** WebApp button when `MINI_APP_URL` is configured.
+- Notification helpers: `send_daily_checkin_reminder` and `send_earning_ready_notification`.
+- Webhook mode is intended for free web hosting (no VPS or Termux). A long-polling runner is available for local testing: `python -m bot.bot`.
+
+### Live frontend wiring
+
+The Mini App auto-detects the live backend when it is served from the same origin or when `window.KRYVEX_API_BASE_URL` / `?api=` is set, and only enters live mode when Telegram `initData` is present. The Home screen shows **Unlimited · Slow Pace** when `daily_tap_limit` is null. Official social buttons open:
+
+- YouTube: https://youtube.com/@kryvexbot
+- X: https://x.com/KRYVEXBOTBOT
+- TikTok: https://www.tiktok.com/@kryvexbot
+- Telegram: https://t.me/KRYVEX147
+
+Opening a link still never self-verifies and never awards points.
+
+### New tests
+
+- `tests/backend/test_phase9_referrals.py`
+- `tests/backend/test_phase10_leaderboard_profile.py`
+- `tests/backend/test_phase11_admin.py`
+- `tests/backend/test_phase12_bot.py`
+- `tests/frontend/test_admin_ui.mjs`
+
+Run locally:
+
+```bash
+pytest -v tests/database/ tests/backend/
+node tests/frontend/test_phase1_frontend.mjs
+node tests/frontend/test_admin_ui.mjs
+```

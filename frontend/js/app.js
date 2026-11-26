@@ -6,12 +6,14 @@ import {
   CONFIG,
   DAILY_TASKS,
   MISSING_SOCIAL_LINK_MESSAGE,
+  SOCIAL_ACCOUNTS,
   SOCIAL_CLAIM_BLOCKED_MESSAGE,
+  SOCIAL_OPEN_MESSAGE,
   SOCIAL_STATUS,
   SOCIAL_STATUS_LABELS,
 } from "./config.js";
 import { haptic, initTelegram } from "./telegram.js";
-import { isBackendConnected } from "./api.js";
+import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -20,6 +22,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const telegramSession = initTelegram();
 let lastTapAt = 0;
 let earningTimer = null;
+let liveSession = null;
 
 function formatInt(n) {
   return Number(n).toLocaleString("en-US");
@@ -260,8 +263,26 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+function tapPaceLabel(snapshot) {
+  if (snapshot.remainingTaps === null || snapshot.remainingTaps === undefined) {
+    return "Unlimited · Slow Pace";
+  }
+  return `${formatInt(snapshot.remainingTaps)} / ${formatInt(CONFIG.DAILY_TAP_LIMIT)}`;
+}
+
+function renderCooldown() {
+  const el = $("[data-testid='tap-cooldown']");
+  if (!el) return;
+  const remaining = Math.max(0, (lastTapAt + CONFIG.TAP_COOLDOWN_MS) - Date.now());
+  if (remaining > 0) {
+    el.textContent = `Wait ${(remaining / 1000).toFixed(1)}s · slow pace`;
+  } else {
+    el.textContent = `Ready · ${Math.round(CONFIG.TAP_COOLDOWN_MS / 1000)}s cooldown`;
+  }
+}
+
 function render(snapshot) {
-  const remainingLabel = `${formatInt(snapshot.remainingTaps)} / ${formatInt(CONFIG.DAILY_TAP_LIMIT)}`;
+  const remainingLabel = tapPaceLabel(snapshot);
   $$("[data-testid='balance']").forEach((el) => {
     el.textContent = formatInt(snapshot.balance);
   });
@@ -272,14 +293,17 @@ function render(snapshot) {
 
   const fill = $("#taps-progress-fill");
   const bar = $("#taps-progress");
-  const pct = (snapshot.remainingTaps / CONFIG.DAILY_TAP_LIMIT) * 100;
+  const limited = snapshot.remainingTaps !== null && snapshot.remainingTaps !== undefined && CONFIG.DAILY_TAP_LIMIT;
+  const pct = limited ? (snapshot.remainingTaps / CONFIG.DAILY_TAP_LIMIT) * 100 : 100;
   if (fill) fill.style.width = `${pct}%`;
-  if (bar) bar.setAttribute("aria-valuenow", String(snapshot.remainingTaps));
+  if (bar) bar.setAttribute("aria-valuenow", String(limited ? snapshot.remainingTaps : 100));
+  renderCooldown();
 
   const mascot = $("#mascot-tap");
   if (mascot) {
-    mascot.classList.toggle("is-locked", snapshot.remainingTaps <= 0);
-    mascot.disabled = snapshot.remainingTaps <= 0;
+    const locked = limited && snapshot.remainingTaps <= 0;
+    mascot.classList.toggle("is-locked", locked);
+    mascot.disabled = locked;
   }
 
   const streak = $("[data-testid='checkin-streak']");
@@ -311,10 +335,14 @@ function handleTap(event) {
   if (now - lastTapAt < CONFIG.TAP_MIN_INTERVAL_MS) return;
   lastTapAt = now;
 
+  if (liveSession) {
+    handleLiveTap(event);
+    return;
+  }
   const result = store.recordTap();
   if (!result.ok) {
     haptic("warning");
-    toast("Daily tap limit reached (1,000). Come back tomorrow.", "warning");
+    toast("Daily tap limit reached. Come back tomorrow.", "warning");
     return;
   }
   haptic("impact");
@@ -323,6 +351,16 @@ function handleTap(event) {
 }
 
 function handleCheckin() {
+  if (liveSession) {
+    api.checkin().then(() => refreshLive()).then(() => {
+      haptic("success");
+      toast("Daily check-in claimed.", "success");
+    }).catch((err) => {
+      haptic("warning");
+      toast(err.message || "Check-in is not available.", "warning");
+    });
+    return;
+  }
   const result = store.recordCheckin();
   if (!result.ok) {
     haptic("warning");
@@ -334,6 +372,21 @@ function handleCheckin() {
 }
 
 function handleDailyTask(taskId) {
+  if (liveSession) {
+    const task = (liveSession.tasks || []).find((item) => item.slug === taskId || item.slug === taskId.replaceAll("_", "-"));
+    if (!task) {
+      toast("This task is not available yet.", "warning");
+      return;
+    }
+    api.claimTask(task.id).then(() => refreshLive()).then(() => {
+      haptic("success");
+      toast(`${task.title} claimed.`, "success");
+    }).catch((err) => {
+      haptic("warning");
+      toast(err.message || "This task cannot be claimed right now.", "warning");
+    });
+    return;
+  }
   const result = store.recordDailyTask(taskId);
   if (!result.ok) {
     haptic("warning");
@@ -353,9 +406,21 @@ function handleDailyTask(taskId) {
   toast(`${task.title} claimed — +${formatInt(task.reward)} preview points.`, "success");
 }
 
-function handleSocialAction() {
-  haptic("warning");
-  toast(MISSING_SOCIAL_LINK_MESSAGE, "warning");
+function handleSocialAction(platform) {
+  const account = SOCIAL_ACCOUNTS[platform];
+  const url = account && account.url;
+  if (!url) {
+    haptic("warning");
+    toast(MISSING_SOCIAL_LINK_MESSAGE, "warning");
+    return;
+  }
+  try {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } catch {
+    /* preview / blocked popups */
+  }
+  haptic("impact");
+  toast(SOCIAL_OPEN_MESSAGE, "info");
 }
 
 function handleSocialClaim() {
@@ -365,6 +430,13 @@ function handleSocialClaim() {
 }
 
 function handleStartSession() {
+  if (liveSession) {
+    api.startEarning().then(() => refreshLive()).then(() => {
+      haptic("success");
+      toast("8-hour earning session started.", "success");
+    }).catch((err) => toast(err.message || "Could not start the session.", "warning"));
+    return;
+  }
   const result = store.startEarningSession();
   if (!result.ok) {
     toast("An earning session is already active.", "warning");
@@ -376,6 +448,13 @@ function handleStartSession() {
 }
 
 function handleCollectSession() {
+  if (liveSession) {
+    api.collectEarning().then((result) => refreshLive().then(() => {
+      haptic("success");
+      toast(`Collected ${formatInt(result.points_collected)} points from hourly earning.`, "success");
+    })).catch((err) => toast(err.message || "Nothing to collect yet.", "warning"));
+    return;
+  }
   const result = store.collectEarningSession();
   if (!result.ok) {
     toast("No active earning session to collect.", "warning");
@@ -447,7 +526,7 @@ function bindEvents() {
   $$("[data-social-action]").forEach((btn) => {
     btn.addEventListener("click", (event) => {
       event.preventDefault();
-      handleSocialAction();
+      handleSocialAction(btn.dataset.socialAction);
     });
   });
   $$("[data-social-claim]").forEach((btn) => {
@@ -457,15 +536,24 @@ function bindEvents() {
     });
   });
 
-  const referralMessage = "Referral link activates once the Telegram bot username is configured in Phase 12.";
-  $("#copy-referral")?.addEventListener("click", () => {
+  const referralFallback = "Referral link activates once the official Telegram bot username is configured.";
+  const shareReferral = async () => {
+    const link = liveSession?.referrals?.referral_link;
+    const message = liveSession?.referrals?.referral_link_message || referralFallback;
+    if (link && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(link);
+        toast("Referral link copied.", "success");
+        return;
+      } catch {
+        /* fall through */
+      }
+    }
     haptic("warning");
-    toast(referralMessage, "info");
-  });
-  $("#invite-referral")?.addEventListener("click", () => {
-    haptic("warning");
-    toast(referralMessage, "info");
-  });
+    toast(link || message, "info");
+  };
+  $("#copy-referral")?.addEventListener("click", shareReferral);
+  $("#invite-referral")?.addEventListener("click", shareReferral);
 
   $$("[data-period]").forEach((btn) => {
     btn.addEventListener("click", () => selectLeaderboardPeriod(btn.dataset.period));
@@ -491,20 +579,178 @@ function startEarningClock() {
   }, 1000);
 }
 
-function boot() {
-  if (isBackendConnected()) {
-    console.info("KRYVEX API base is configured.");
-  } else {
-    console.info(CONFIG.PREVIEW_LABEL);
+function applyPublicConfig(config) {
+  if (!config) return;
+  if ("tap_reward" in config) CONFIG.TAP_REWARD = config.tap_reward;
+  if ("daily_tap_limit" in config) CONFIG.DAILY_TAP_LIMIT = config.daily_tap_limit;
+  if ("tap_cooldown_ms" in config) CONFIG.TAP_COOLDOWN_MS = config.tap_cooldown_ms;
+  if ("max_taps_per_minute" in config) CONFIG.MAX_TAPS_PER_MINUTE = config.max_taps_per_minute;
+  if ("hourly_earn_rate" in config) CONFIG.HOURLY_EARN_RATE = config.hourly_earn_rate;
+  if ("max_earn_hours" in config) CONFIG.MAX_EARN_HOURS = config.max_earn_hours;
+  if ("daily_checkin_reward" in config) CONFIG.DAILY_CHECKIN_REWARD = config.daily_checkin_reward;
+  if ("referral_reward" in config) CONFIG.REFERRAL_REWARD = config.referral_reward;
+}
+
+function liveSnapshot() {
+  const me = liveSession.me;
+  const tap = liveSession.tapStatus || {};
+  const checkin = liveSession.checkin || {};
+  const limit = tap.daily_tap_limit ?? CONFIG.DAILY_TAP_LIMIT;
+  return {
+    mode: "live",
+    balance: me.balance.current_points,
+    totalEarned: me.balance.total_earned,
+    totalTaps: me.balance.total_taps,
+    tapsToday: tap.taps_today || 0,
+    remainingTaps: limit == null ? null : Math.max(0, limit - (tap.taps_today || 0)),
+    checkinClaimedToday: Boolean(checkin.claimed_today),
+    checkinStreak: checkin.current_streak || 0,
+    checkinHistory: (checkin.history || []).map((item) => ({
+      date: item.checkin_date,
+      amount: item.points_awarded,
+      at: item.claimed_at,
+    })),
+    taskHistory: (liveSession.profile?.task_history || []).map((item) => ({
+      date: item.at,
+      amount: item.points_awarded,
+      title: item.title,
+      taskId: item.title,
+    })),
+    claimedTasksToday: Object.fromEntries(
+      (liveSession.tasks || []).filter((task) => task.claimed_today).map((task) => [task.slug.replaceAll("-", "_"), true]),
+    ),
+    earning: liveSession.earning || { status: "idle", startedAt: null },
+    socialStatuses: Object.fromEntries(
+      (liveSession.social || []).map((item) => [item.platform, item.status]),
+    ),
+    transactions: (liveSession.transactions || []).map((tx) => ({
+      id: String(tx.id),
+      type: tx.tx_type,
+      amount: tx.amount,
+      description: tx.description,
+      status: tx.status,
+      createdAt: tx.created_at,
+    })),
+  };
+}
+
+async function refreshLive() {
+  const [me, tapStatus, earning, checkin, tasks, social, referrals, leaderboard, profile, transactions] = await Promise.all([
+    api.me(),
+    api.tapStatus(),
+    api.earningStatus(),
+    api.checkinStatus(),
+    api.getTasks(),
+    api.getSocialTasks(),
+    api.getReferrals(),
+    api.getLeaderboard(document.querySelector("[data-period].is-active")?.dataset.period || "daily"),
+    api.getProfile(),
+    api.getTransactions(),
+  ]);
+  liveSession = {
+    ...liveSession,
+    me,
+    tapStatus,
+    earning,
+    checkin,
+    tasks: tasks.items || [],
+    social: social.items || [],
+    referrals,
+    leaderboard,
+    profile,
+    transactions: transactions.items || [],
+  };
+  render(liveSnapshot());
+  renderLiveExtras();
+}
+
+function renderLiveExtras() {
+  if (!liveSession) return;
+  const banner = $("[data-testid='phase-banner']");
+  if (banner) banner.textContent = "Live · KRYVEX Mini App";
+  const chip = $(".phase-chip");
+  if (chip) chip.textContent = "Live Mode";
+  const referrals = liveSession.referrals;
+  if (referrals) {
+    const box = $("[data-testid='referral-link']");
+    if (box) box.textContent = referrals.referral_link || referrals.referral_link_message;
+    const invited = $("[data-testid='invited-count']");
+    const qualified = $("[data-testid='qualified-count']");
+    if (invited) invited.textContent = String(referrals.invited_count);
+    if (qualified) qualified.textContent = String(referrals.qualified_count);
+    const empty = $("[data-testid='friends-empty']");
+    if (empty) {
+      if (referrals.invites && referrals.invites.length) {
+        empty.hidden = true;
+        empty.textContent = "";
+      } else {
+        empty.hidden = false;
+        empty.textContent = "No referrals yet";
+      }
+    }
+  }
+  const board = liveSession.leaderboard;
+  const emptyBoard = $("[data-testid='leaderboard-empty']");
+  if (board && emptyBoard) {
+    if (board.entries && board.entries.length) {
+      emptyBoard.hidden = true;
+    } else {
+      emptyBoard.hidden = false;
+      emptyBoard.textContent = "No rankings yet";
+    }
+  }
+  if (board && board.current_user_rank) {
+    const rank = $("[data-testid='user-rank']");
+    if (rank) rank.textContent = board.current_user_rank.rank ? `Rank: ${board.current_user_rank.rank}` : "Rank: --";
+  }
+}
+
+async function handleLiveTap(event) {
+  try {
+    const result = await api.tap({
+      tap_count: 1,
+      client_batch_id: `tap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    });
+    liveSession.tapStatus = result;
+    liveSession.me.balance.current_points = result.current_points;
+    liveSession.me.balance.total_taps = result.total_taps;
+    haptic("impact");
+    pulseMascot();
+    spawnPlusOne(event);
+    render(liveSnapshot());
+  } catch (err) {
+    haptic("warning");
+    toast(err.message || "Tap was not accepted.", "warning");
+  }
+}
+
+async function boot() {
+  store.subscribe((snapshot) => {
+    if (!liveSession) render(snapshot);
+  });
+  bindEvents();
+
+  try {
+    const auth = await connectLiveBackend();
+    if (auth) {
+      const config = await api.publicConfig();
+      applyPublicConfig(config);
+      liveSession = { me: auth, tapStatus: {}, earning: null, checkin: {}, tasks: [], social: [], referrals: null, leaderboard: null, profile: null, transactions: [] };
+      await refreshLive();
+      console.info("KRYVEX live backend connected.");
+    } else {
+      console.info(CONFIG.PREVIEW_LABEL);
+      render(store.getSnapshot());
+    }
+  } catch (err) {
+    console.warn("Live backend unavailable, staying in Local Preview Mode.", err);
+    liveSession = null;
+    render(store.getSnapshot());
   }
 
-  store.subscribe(render);
-  bindEvents();
-  render(store.getSnapshot());
   startEarningClock();
-
   window.KRYVEX = {
-    version: "phase-1-preview",
+    version: liveSession ? "live" : "phase-1-preview",
     isBackendConnected,
     store,
   };

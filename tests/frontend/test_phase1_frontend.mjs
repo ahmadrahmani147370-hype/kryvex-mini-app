@@ -159,6 +159,13 @@ async function main() {
   const page = await browser.newPage();
   await page.setViewport(VIEWPORT);
   await page.emulateTimezone("Asia/Karachi");
+  await page.evaluateOnNewDocument(() => {
+    window.__openedUrls = [];
+    window.open = (url) => {
+      window.__openedUrls.push(String(url));
+      return null;
+    };
+  });
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const reqUrl = req.url();
@@ -285,7 +292,7 @@ async function main() {
       remaining: document.querySelector("[data-testid='remaining-taps']").textContent.trim(),
     }));
     await assert("starting balance is 0", before.balance === "0", before.balance);
-    await assert("starting remaining taps is 1,000 / 1,000", before.remaining === "1,000 / 1,000", before.remaining);
+    await assert("starting tap pace is Unlimited · Slow Pace", before.remaining === "Unlimited · Slow Pace", before.remaining);
 
     await visibleClick(page, "[data-testid='mascot-tap']");
     await page.waitForFunction(() => {
@@ -302,7 +309,7 @@ async function main() {
       };
     });
     await assert("tap increments balance by +1", afterTap.balance === "1", afterTap.balance);
-    await assert("remaining taps decrement 1000 → 999", afterTap.remaining === "999 / 1,000", afterTap.remaining);
+    await assert("unlimited slow-pace label stays after a valid tap", afterTap.remaining === "Unlimited · Slow Pace", afterTap.remaining);
     await assert(
       "tap is logged in the preview transaction ledger",
       afterTap.txCount === 1 && afterTap.last?.type === "tap" && afterTap.last?.amount === 1 && afterTap.last?.status === "preview",
@@ -451,35 +458,54 @@ async function main() {
       JSON.stringify(afterSocial),
     );
 
+    const official = {
+      youtube: "https://youtube.com/@kryvexbot",
+      x: "https://x.com/KRYVEXBOTBOT",
+      tiktok: "https://www.tiktok.com/@kryvexbot",
+      telegram: "https://t.me/KRYVEX147",
+    };
+    const allowed = new Set(Object.values(official));
+    const opened = await page.evaluate(() => window.__openedUrls || []);
     const toastText = await page.evaluate(() => {
       const toasts = [...document.querySelectorAll(".toast")].map((el) => el.textContent);
       return toasts.join(" | ");
     });
     await assert(
-      "missing official links use the honest configured-later message",
-      toastText.includes("Official KRYVEX link will be added once configured"),
-      toastText || "(toast may have expired; still checked no invented navigation)",
+      "social action opens only the four official KRYVEX account URLs",
+      Object.values(official).every((url) => opened.includes(url)) && opened.every((url) => allowed.has(url)),
+      JSON.stringify({ opened, toastText }),
+    );
+    await assert(
+      "opening official links still uses the honest non-verification message",
+      toastText.includes("not proof of a follow or subscribe") || toastText.includes("official verification"),
+      toastText || "(toast may have expired; official URL open was still checked)",
     );
 
     // 8. No invented URLs, no fake users
-    const leaks = await page.evaluate(() => {
+    const leaks = await page.evaluate((allowedList) => {
       const html = document.documentElement.innerHTML;
       const hrefs = [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
-      const urlPatterns = [
-        /youtube\.com\/@/i,
-        /youtube\.com\/(c|channel|user)\//i,
-        /youtu\.be\//i,
-        /(?:^|["'(=\s])x\.com\//i,
-        /twitter\.com\//i,
-        /tiktok\.com\/@/i,
-        /t\.me\//i,
-      ];
-      const urlHits = urlPatterns
-        .map((re) => (re.exec(html) ? re.toString() : null))
-        .filter(Boolean);
-      const hrefHits = hrefs.filter((h) =>
-        /youtube\.com|youtu\.be|x\.com\/|twitter\.com|tiktok\.com|t\.me\//i.test(h || ""),
-      );
+      const officialAttrs = [...document.querySelectorAll("[data-official-url]")].map((el) => el.getAttribute("data-official-url"));
+      const allowedSet = new Set(allowedList);
+      const found = [];
+      const re = /https?:\/\/[^\s"'<>]+/gi;
+      let match;
+      while ((match = re.exec(html))) {
+        found.push(match[0].replace(/[),.;]+$/, ""));
+      }
+      const isOfficial = (url) => {
+        const clean = (url || "").split("?")[0];
+        return allowedSet.has(url) || allowedSet.has(clean);
+      };
+      const urlHits = found.filter((url) => {
+        const social = /youtube\.com|youtu\.be|x\.com|twitter\.com|tiktok\.com|t\.me/i.test(url);
+        return social && !isOfficial(url);
+      });
+      const hrefHits = hrefs.filter((h) => {
+        if (!/youtube\.com|youtu\.be|x\.com\/|twitter\.com|tiktok\.com|t\.me\//i.test(h || "")) return false;
+        return !isOfficial(h);
+      });
+      const attrHits = officialAttrs.filter((url) => !isOfficial(url));
       const friendsEmpty = document.querySelector("[data-testid='friends-empty']")?.textContent.trim();
       const boardEmpty = document.querySelector("[data-testid='leaderboard-empty']")?.textContent.trim();
       const invited = document.querySelector("[data-testid='invited-count']")?.textContent.trim();
@@ -489,6 +515,7 @@ async function main() {
       return {
         urlHits,
         hrefHits,
+        attrHits,
         friendsEmpty,
         boardEmpty,
         invited,
@@ -496,7 +523,7 @@ async function main() {
         rank,
         fakeListItems,
       };
-    });
+    }, [...allowed]);
 
     await page.click("[data-testid='nav-friends']");
     await page.waitForSelector("[data-testid='view-friends']:not([hidden])");
@@ -512,8 +539,8 @@ async function main() {
 
     await assert(
       "no invented social URLs appear in the document or links",
-      leaks.urlHits.length === 0 && leaks.hrefHits.length === 0,
-      JSON.stringify({ urlHits: leaks.urlHits, hrefHits: leaks.hrefHits }),
+      leaks.urlHits.length === 0 && leaks.hrefHits.length === 0 && leaks.attrHits.length === 0,
+      JSON.stringify({ urlHits: leaks.urlHits, hrefHits: leaks.hrefHits, attrHits: leaks.attrHits }),
     );
     await assert(
       "no fake referral or leaderboard users",

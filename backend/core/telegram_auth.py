@@ -92,3 +92,13 @@ def verify_telegram_init_data(
         raise TelegramAuthError("initData hash is invalid.")
 
     return user
+
+
+
+def extract_start_param(init_data: str) -> str | None:
+    """Return the signed start_param from a verified initData string, if present."""
+    if not (init_data or "").strip():
+        return None
+    parsed = dict(parse_qsl(init_data, keep_blank_values=True))
+    value = (parsed.get("start_param") or "").strip()
+    return value or None

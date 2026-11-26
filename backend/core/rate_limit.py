@@ -62,3 +62,30 @@ def rate_limit_auth(request: Request) -> None:
             detail="Too many authentication attempts. Please try again later.",
             headers={"Retry-After": str(retry_after)},
         )
+
+
+
+admin_login_rate_limiter = SlidingWindowRateLimiter()
+
+
+def reset_admin_login_rate_limiter() -> None:
+    """Reset the process-wide admin login limiter (test helper)."""
+    admin_login_rate_limiter.reset()
+
+
+def rate_limit_admin_login(request: Request) -> None:
+    """FastAPI dependency that enforces the admin-login-per-minute limit."""
+    from backend.core.config import get_settings
+
+    settings = get_settings()
+    retry_after = admin_login_rate_limiter.check(
+        f"admin-login:{client_key(request)}",
+        limit=settings.RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE,
+        window_seconds=60,
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many admin login attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )

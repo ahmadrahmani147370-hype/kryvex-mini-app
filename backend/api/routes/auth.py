@@ -24,8 +24,13 @@ from backend.api.schemas import (
 from backend.core.config import MissingSecretError, get_settings
 from backend.core.rate_limit import rate_limit_auth
 from backend.core.security import create_access_token
-from backend.core.telegram_auth import TelegramAuthError, verify_telegram_init_data
+from backend.core.telegram_auth import (
+    TelegramAuthError,
+    extract_start_param,
+    verify_telegram_init_data,
+)
 from backend.db.models import Balance, FraudScore, SystemSetting, User
+from backend.services.referrals import attribute_referral
 
 router = APIRouter(tags=["auth"])
 
@@ -79,7 +84,9 @@ def _ensure_balance_and_fraud_score(db: Session, user_id: int) -> None:
         db.add(FraudScore(user_id=user_id))
 
 
-def _get_or_create_telegram_user(db: Session, tg_user: dict[str, Any]) -> User:
+def _get_or_create_telegram_user(
+    db: Session, tg_user: dict[str, Any], start_param: str | None = None
+) -> User:
     telegram_id = int(tg_user["id"])
     now = datetime.now(timezone.utc)
 
@@ -131,6 +138,9 @@ def _get_or_create_telegram_user(db: Session, tg_user: dict[str, Any]) -> User:
     db.add(Balance(user_id=user.id))
     db.add(FraudScore(user_id=user.id))
     db.flush()
+    if start_param:
+        attribute_referral(db, user, start_param)
+        db.flush()
     return user
 
 
@@ -228,7 +238,8 @@ def authenticate_telegram(
             bot_token,
             max_age_seconds=settings.TELEGRAM_AUTH_MAX_AGE_SECONDS,
         )
-        user = _get_or_create_telegram_user(db, telegram_user)
+        start_param = extract_start_param(payload.init_data) or payload.start_param
+        user = _get_or_create_telegram_user(db, telegram_user, start_param=start_param)
         access_token = create_access_token(
             user.id,
             user.telegram_id,

@@ -1,12 +1,22 @@
 /**
- * KRYVEX Phase 1 — centralized frontend configuration.
- * Official social account URLs are intentionally null until the owner provides them.
- * Do not invent YouTube, X, TikTok, or Telegram links or usernames.
+ * KRYVEX frontend configuration.
+ *
+ * Official social account URLs were provided by the owner and are wired here
+ * exactly. The Telegram bot username is still not invented.
  */
-export const CONFIG = Object.freeze({
+export const OFFICIAL_SOCIAL_URLS = Object.freeze({
+  youtube: "https://youtube.com/@kryvexbot",
+  x: "https://x.com/KRYVEXBOTBOT",
+  tiktok: "https://www.tiktok.com/@kryvexbot",
+  telegram: "https://t.me/KRYVEX147",
+});
+
+export const CONFIG = {
   API_BASE_URL: null,
   TAP_REWARD: 1,
-  DAILY_TAP_LIMIT: 1000,
+  DAILY_TAP_LIMIT: null,
+  TAP_COOLDOWN_MS: 2000,
+  MAX_TAPS_PER_MINUTE: 30,
   HOURLY_EARN_RATE: 100,
   MAX_EARN_HOURS: 8,
   DAILY_CHECKIN_REWARD: 500,
@@ -14,50 +24,76 @@ export const CONFIG = Object.freeze({
   PROPOSED_TOTAL_SUPPLY: "1,000,000,000 KRYVEX",
   PREVIEW_LABEL: "Phase 1 Preview — Backend connects in Phase 4",
   STORAGE_KEY: "kryvex.phase1.preview.v1",
-  /** Soft client-side tap interval (ms). Not a substitute for server validation in Phase 5. */
+  /** Soft client-side animation throttle (ms). Server cooldown is TAP_COOLDOWN_MS. */
   TAP_MIN_INTERVAL_MS: 80,
-});
+};
+
+export function getExplicitApiBaseUrl() {
+  if (typeof window === "undefined") return null;
+  if (typeof window.KRYVEX_API_BASE_URL === "string" && window.KRYVEX_API_BASE_URL.trim()) {
+    return window.KRYVEX_API_BASE_URL.trim().replace(/\/$/, "");
+  }
+  const params = new URLSearchParams(window.location.search);
+  const fromQuery = params.get("api");
+  if (fromQuery && fromQuery.trim()) {
+    return fromQuery.trim().replace(/\/$/, "");
+  }
+  return null;
+}
+
+export function resolveLiveApiBaseUrl(hasInitData) {
+  const explicit = getExplicitApiBaseUrl();
+  if (explicit !== null) return explicit;
+  if (
+    hasInitData &&
+    typeof window !== "undefined" &&
+    /^https?:$/.test(window.location.protocol)
+  ) {
+    return "";
+  }
+  return null;
+}
 
 export const SOCIAL_ACCOUNTS = Object.freeze({
   youtube: Object.freeze({
     id: "youtube",
     platform: "YouTube",
     name: "KRYVEX Bot",
-    url: null,
+    url: OFFICIAL_SOCIAL_URLS.youtube,
     actionLabel: "Subscribe",
     reward: 1000,
     policy:
-      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.",
+      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review.",
   }),
   x: Object.freeze({
     id: "x",
     platform: "X (Twitter)",
     name: "KRYVEX Bot",
-    url: null,
+    url: OFFICIAL_SOCIAL_URLS.x,
     actionLabel: "Follow",
     reward: 1000,
     policy:
-      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.",
+      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review.",
   }),
   tiktok: Object.freeze({
     id: "tiktok",
     platform: "TikTok",
     name: "KRYVEX Bot",
-    url: null,
+    url: OFFICIAL_SOCIAL_URLS.tiktok,
     actionLabel: "Follow",
     reward: 1000,
     policy:
-      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.",
+      "Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review.",
   }),
   telegram: Object.freeze({
     id: "telegram",
     platform: "Telegram",
     name: "KRYVEX Bot",
-    url: null,
+    url: OFFICIAL_SOCIAL_URLS.telegram,
     actionLabel: "Start Bot",
     reward: 1500,
     policy:
-      "Telegram tasks are verified through official bot interaction in Phase 8 and Phase 12. A Start tap is not proof of completion.",
+      "Telegram tasks are verified through official bot interaction. Opening this link is not proof of completion.",
   }),
 });
 
@@ -108,8 +144,11 @@ export const TX_TYPE = Object.freeze({
 export const MISSING_SOCIAL_LINK_MESSAGE =
   "Official KRYVEX link will be added once configured";
 
+export const SOCIAL_OPEN_MESSAGE =
+  "Opening the official KRYVEX page is not proof of a follow or subscribe. Claim stays locked until official verification.";
+
 export const SOCIAL_CLAIM_BLOCKED_MESSAGE =
-  "Social task rewards are awarded only after official verification in Phase 8. Status was not changed and no points were added.";
+  "Social task rewards are awarded only after official verification. Status was not changed and no points were added.";
 
 export const TOKEN_DISCLAIMER =
   "Proposed future total supply: 1,000,000,000 KRYVEX. Game points are off-chain, separate from cryptocurrency, and have no guaranteed monetary value.";

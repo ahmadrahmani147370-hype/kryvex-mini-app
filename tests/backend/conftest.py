@@ -21,6 +21,12 @@ os.environ["JWT_EXPIRE_MINUTES"] = "1440"
 os.environ["TELEGRAM_AUTH_MAX_AGE_SECONDS"] = "300"
 os.environ["RATE_LIMIT_AUTH_PER_MINUTE"] = "20"
 os.environ["TELEGRAM_CHANNEL_ID"] = ""
+os.environ["TELEGRAM_BOT_USERNAME"] = ""
+os.environ["MINI_APP_URL"] = ""
+os.environ["TELEGRAM_WEBHOOK_SECRET"] = "kryvex-test-webhook-secret-not-real"
+os.environ["ADMIN_SESSION_SECRET"] = ""
+os.environ["ADMIN_JWT_EXPIRE_MINUTES"] = "480"
+os.environ["RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE"] = "10"
 os.environ.setdefault("CORS_ORIGINS", "")
 
 import pytest
@@ -30,7 +36,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.core.config import clear_settings_cache
-from backend.core.rate_limit import reset_auth_rate_limiter
+from backend.core.rate_limit import reset_admin_login_rate_limiter, reset_auth_rate_limiter
 from backend.core.security import create_access_token
 from backend.db.models import Balance, FraudScore, SystemSetting, User
 from backend.db.session import get_sessionmaker
@@ -89,10 +95,12 @@ def created_telegram_ids() -> list[int]:
 def client() -> TestClient:
     clear_settings_cache()
     reset_auth_rate_limiter()
+    reset_admin_login_rate_limiter()
     application = create_app()
     with TestClient(application) as test_client:
         yield test_client
     reset_auth_rate_limiter()
+    reset_admin_login_rate_limiter()
     clear_settings_cache()
 
 
