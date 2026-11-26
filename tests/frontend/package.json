@@ -1,0 +1,9 @@
+{
+  "name": "kryvex-phase1-frontend-tests",
+  "private": true,
+  "type": "module",
+  "description": "Phase 1 headless Chrome tests for the KRYVEX frontend",
+  "dependencies": {
+    "puppeteer-core": "^24.22.0"
+  }
+}
