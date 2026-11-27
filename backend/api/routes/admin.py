@@ -132,7 +132,7 @@ def _forbidden() -> HTTPException:
 def admin_login(
     payload: AdminLoginRequest,
     request: Request,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AdminLoginResponse:
     settings = get_settings()
     admin = db.execute(
@@ -176,7 +176,7 @@ def _count(db: Session, stmt) -> int:
 @router.get("/analytics")
 def admin_analytics(
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     now = _utcnow()
     day_ago = now - timedelta(hours=24)
@@ -265,7 +265,7 @@ def list_users(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     stmt = select(User, Balance, FraudScore).outerjoin(
         Balance, Balance.user_id == User.id
@@ -313,7 +313,7 @@ def list_users(
 def get_user_detail(
     user_id: int,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     user = db.get(User, user_id)
     if user is None:
@@ -402,7 +402,7 @@ def update_user_status(
     payload: AdminUserStatusRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     user = db.get(User, user_id)
     if user is None:
@@ -440,7 +440,7 @@ def _settings_payload(db: Session) -> dict[str, Any]:
 @router.get("/settings")
 def get_settings_admin(
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     return _settings_payload(db)
 
@@ -450,7 +450,7 @@ def patch_settings(
     payload: AdminSettingsPatchRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     updates: dict[str, Any] = {}
     for api_name, key in SETTING_API_TO_KEY.items():
@@ -528,7 +528,7 @@ def _task_payload(task: Task) -> dict[str, Any]:
 @router.get("/tasks")
 def list_admin_tasks(
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     tasks = db.execute(select(Task).order_by(Task.sort_order.asc(), Task.id.asc())).scalars().all()
     return {"items": [_task_payload(task) for task in tasks]}
@@ -539,7 +539,7 @@ def create_admin_task(
     payload: AdminTaskCreateRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     existing = db.execute(select(Task).where(Task.slug == payload.slug)).scalar_one_or_none()
     if existing is not None:
@@ -577,7 +577,7 @@ def patch_admin_task(
     payload: AdminTaskPatchRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     task = db.get(Task, task_id)
     if task is None:
@@ -617,7 +617,7 @@ def _social_payload(account: SocialAccount) -> dict[str, Any]:
 @router.get("/social-accounts")
 def list_social_accounts(
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     accounts = db.execute(select(SocialAccount).order_by(SocialAccount.id.asc())).scalars().all()
     return {"items": [_social_payload(account) for account in accounts]}
@@ -628,7 +628,7 @@ def create_social_account(
     payload: AdminSocialAccountUpsertRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     if not payload.platform:
         raise HTTPException(status_code=400, detail="platform is required.")
@@ -668,7 +668,7 @@ def patch_social_account(
     payload: AdminSocialAccountUpsertRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     account = db.get(SocialAccount, account_id)
     if account is None:
@@ -707,7 +707,7 @@ def list_social_verifications(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     stmt = (
         select(SocialTaskVerification, SocialAccount, User)
@@ -748,7 +748,7 @@ def review_social_verification(
     payload: AdminSocialReviewRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     verification = db.get(SocialTaskVerification, verification_id)
     if verification is None:
@@ -798,7 +798,7 @@ def list_transactions(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     stmt = select(Transaction, User).join(User, User.id == Transaction.user_id)
     if tx_type:
@@ -840,7 +840,7 @@ def export_transactions(
     search: str = "",
     tx_type: str | None = None,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> Response:
     stmt = select(Transaction, User).join(User, User.id == Transaction.user_id)
     if tx_type:
@@ -899,7 +899,7 @@ def export_transactions(
 @router.get("/fraud-accounts")
 def list_fraud_accounts(
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     rows = db.execute(
         select(FraudScore, User)
@@ -929,7 +929,7 @@ def list_audit_logs(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict[str, Any]:
     total = _count(db, select(func.count()).select_from(AdminAuditLog))
     rows = (

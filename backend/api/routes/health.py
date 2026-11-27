@@ -13,7 +13,7 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health", response_model=HealthResponse)
-def health(db: Session = Depends(get_db)) -> HealthResponse:
+def health(db: Session = Depends(get_db, scope="function")) -> HealthResponse:
     try:
         db.execute(text("SELECT 1"))
     except Exception as exc:

@@ -68,7 +68,7 @@ def _current_streak(db: Session, user_id: int, today: date) -> int:
 @router.get("/status", response_model=CheckinStatusResponse)
 def read_checkin_status(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> CheckinStatusResponse:
     settings = load_game_settings(db)
     today = _today()
@@ -93,7 +93,7 @@ def read_checkin_status(
 @router.post("", response_model=CheckinClaimResponse)
 def claim_daily_checkin(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> CheckinClaimResponse:
     settings = load_game_settings(db)
     today = _today()

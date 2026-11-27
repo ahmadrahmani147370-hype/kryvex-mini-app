@@ -4,7 +4,8 @@ Every valid tap is validated server-side inside one database transaction
 that holds a row lock on the user (``SELECT ... FOR UPDATE``):
 
 * the global ``tapping_enabled`` switch,
-* the 0.2-second cooldown (``users.last_valid_tap``, server time only),
+* the admin-configurable cooldown (``tap_cooldown_ms``, default 0 = off;
+  ``users.last_valid_tap``, server time only),
 * the rolling per-minute rate limit,
 * the optional daily cap (unlimited by default),
 * energy availability (regenerated from server timestamps; never negative).
@@ -58,14 +59,14 @@ def _taps_on_date(db: Session, user_id: int, tap_date: date) -> int:
 
 
 def _taps_since(db: Session, user_id: int, since: datetime) -> tuple[int, datetime | None]:
-    rows = db.execute(
-        select(Tap.tap_count, Tap.created_at)
-        .where(Tap.user_id == user_id, Tap.created_at >= since)
-        .order_by(Tap.created_at.asc())
-    ).all()
-    total = sum(int(row.tap_count) for row in rows)
-    oldest = _as_aware(rows[0].created_at) if rows else None
-    return total, oldest
+    # Aggregate in SQL: with one row per tap, loading every row of the last
+    # minute into Python on each tap would get slower the faster a user taps.
+    total, oldest = db.execute(
+        select(func.coalesce(func.sum(Tap.tap_count), 0), func.min(Tap.created_at)).where(
+            Tap.user_id == user_id, Tap.created_at >= since
+        )
+    ).one()
+    return int(total), (_as_aware(oldest) if oldest is not None else None)
 
 
 def _last_tap_at(db: Session, user_id: int, user: User | None = None) -> datetime | None:
@@ -196,7 +197,7 @@ def _persist_and_raise(db: Session, exc: HTTPException) -> None:
 @router.get("/status", response_model=TapStatusResponse)
 def read_tap_status(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TapStatusResponse:
     now = _utcnow()
     settings = load_game_settings(db)
@@ -248,7 +249,7 @@ def _tap_response(
 def submit_taps(
     payload: TapRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TapResponse:
     settings = load_game_settings(db)
     client_batch_id = payload.client_batch_id.strip()
@@ -352,7 +353,7 @@ def submit_taps(
             HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Tap cooldown is still active. Please wait before tapping again.",
-                headers={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(retry_after), "X-Retry-After-Ms": str(remaining_ms)},
             ),
         )
 

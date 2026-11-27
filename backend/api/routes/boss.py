@@ -57,7 +57,7 @@ def _db_unavailable(db: Session) -> JSONResponse:
 @router.get("/current")
 def get_current_battle(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = boss_service.current_boss(db)
@@ -87,7 +87,7 @@ def get_current_battle(
 def attack_current_boss(
     payload: BossAttackRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     return _attack(db, current_user, payload, None)
 
@@ -97,7 +97,7 @@ def attack_boss(
     boss_id: int,
     payload: BossAttackRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     return _attack(db, current_user, payload, boss_id)
 
@@ -138,7 +138,7 @@ def _attack(db: Session, user: User, payload: BossAttackRequest, boss_id: int | 
 def boss_history(
     limit: int = Query(default=10, ge=1, le=50),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     now = boss_service.utcnow()
@@ -162,7 +162,7 @@ def boss_history(
 def boss_leaderboard(
     boss_id: int,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = db.get(Boss, boss_id)
@@ -191,7 +191,7 @@ def boss_leaderboard(
 def my_boss_rewards(
     boss_id: int,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss = db.get(Boss, boss_id)
     if boss is None:
@@ -208,7 +208,7 @@ def my_boss_rewards(
 def claim_boss_rewards(
     boss_id: int,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     """Idempotent: rewards are auto-paid on defeat; this only completes any of
     THIS player's pending/failed rows and never pays a reward twice."""
@@ -232,7 +232,7 @@ def claim_boss_rewards(
 
 
 @router.get("/images/{image_id}", include_in_schema=False)
-def get_boss_image(image_id: int, db: Session = Depends(get_db)) -> Response:
+def get_boss_image(image_id: int, db: Session = Depends(get_db, scope="function")) -> Response:
     """Serve an admin-uploaded Boss image (validated raster formats only)."""
     image = db.get(BossImage, image_id)
     if image is None:

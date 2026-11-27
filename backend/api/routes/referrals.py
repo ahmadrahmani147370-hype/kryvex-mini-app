@@ -84,7 +84,7 @@ def build_referral_summary(db: Session, user: User) -> ReferralSummary:
 @router.get("", response_model=ReferralSummary)
 def get_referrals(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ReferralSummary:
     # Refresh pending snapshots so the Friends tab shows current active days.
     pending = db.execute(
@@ -103,7 +103,7 @@ def get_referrals(
 @router.post("/evaluate", response_model=ReferralEvaluateResponse)
 def evaluate_my_referrals(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> ReferralEvaluateResponse:
     before = referrer_stats(db, current_user.id)
     results = evaluate_referrals_for_referrer(db, current_user.id)

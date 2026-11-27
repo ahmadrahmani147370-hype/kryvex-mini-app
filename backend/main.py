@@ -69,6 +69,7 @@ def create_app() -> FastAPI:
         allow_credentials=bool(origins),
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After", "X-Retry-After-Ms"],
     )
 
     @app.middleware("http")
@@ -79,6 +80,16 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        path = request.url.path
+        if path.startswith("/api/"):
+            # Balances / energy must never come from a cache.
+            response.headers.setdefault("Cache-Control", "no-store")
+        elif "Cache-Control" not in response.headers:
+            content_type = response.headers.get("content-type", "")
+            if any(kind in content_type for kind in ("text/html", "javascript", "text/css")):
+                # Telegram's WebView otherwise keeps running stale app code after a
+                # deploy; "no-cache" revalidates via ETag (cheap 304s).
+                response.headers["Cache-Control"] = "no-cache"
         return response
 
     app.include_router(health.router, prefix="/api/v1")

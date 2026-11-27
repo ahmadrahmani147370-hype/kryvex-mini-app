@@ -171,6 +171,7 @@ class Tap(Base):
         CheckConstraint("tap_count > 0", name="tap_count_positive"),
         CheckConstraint("points_awarded > 0", name="points_awarded_positive"),
         Index("ix_taps_user_id_tap_date", "user_id", "tap_date"),
+        Index("ix_taps_user_id_created_at", "user_id", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

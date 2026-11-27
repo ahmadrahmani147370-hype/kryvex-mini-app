@@ -92,7 +92,7 @@ def _active_session(db: Session, user_id: int, *, for_update: bool = False) -> E
 @router.get("/status", response_model=EarningStatusResponse)
 def read_earning_status(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EarningStatusResponse:
     settings = load_game_settings(db)
     return _public_status(
@@ -106,7 +106,7 @@ def read_earning_status(
 @router.post("/start", response_model=EarningStatusResponse)
 def start_earning_session(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EarningStatusResponse:
     settings = load_game_settings(db)
     existing = _active_session(db, current_user.id)
@@ -148,7 +148,7 @@ def start_earning_session(
 @router.post("/collect", response_model=EarningCollectResponse)
 def collect_earning_session(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> EarningCollectResponse:
     now = _utcnow()
     session_row = _active_session(db, current_user.id, for_update=True)

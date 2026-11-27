@@ -422,7 +422,7 @@
               <div class="stat-label">Qualified Referrals</div>
             </div>
             <div class="stat">
-              <div class="stat-value">2,000</div>
+              <div class="stat-value" data-testid="referral-reward">2,000</div>
               <div class="stat-label">Reward per Qualified Referral</div>
             </div>
           </div>
@@ -432,14 +432,15 @@
           <h2>Qualification Requirements</h2>
           <ul class="req-list">
             <li>Valid Telegram registration</li>
-            <li>3 distinct active days</li>
-            <li>100+ valid taps or 1 verified mission</li>
+            <li data-testid="req-active-days">3 distinct active days</li>
+            <li data-testid="req-taps">100+ valid taps or 1 verified mission</li>
             <li>No confirmed abuse</li>
           </ul>
         </article>
 
         <article class="card">
           <h2>Your Referrals</h2>
+          <ol class="boss-lb" data-testid="friends-list"></ol>
           <div class="empty-state" data-testid="friends-empty">
             No referrals yet — connects to live backend in Phase 9
           </div>
@@ -464,6 +465,7 @@
 
         <article class="card">
           <h2>Top Players — <span data-testid="lb-period-label">Daily</span></h2>
+          <ol class="boss-lb" data-testid="leaderboard-list"></ol>
           <div class="empty-state" data-testid="leaderboard-empty">
             Live rankings load from the server in Phase 10
           </div>

@@ -147,7 +147,7 @@ def _unauthorized(detail: str) -> HTTPException:
 
 def get_current_admin(
     credentials: HTTPAuthorizationCredentials | None = Depends(admin_bearer_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AdminUser:
     """Verify the admin Bearer JWT and load an active admin user."""
     if (

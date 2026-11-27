@@ -166,7 +166,7 @@ def _snapshot(boss: Boss) -> dict[str, Any]:
 def list_bosses(
     limit: int = Query(default=50, ge=1, le=200),
     _admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     now = boss_service.utcnow()
@@ -188,7 +188,7 @@ def create_boss(
     payload: BossCreateRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     now = boss_service.utcnow()
@@ -258,7 +258,7 @@ def create_boss(
 def get_boss(
     boss_id: int,
     _admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = _boss_or_404(db, boss_id)
@@ -289,7 +289,7 @@ def patch_boss(
     payload: BossPatchRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = _boss_or_404(db, boss_id, lock=True)
@@ -381,7 +381,7 @@ def start_boss(
     boss_id: int,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = _boss_or_404(db, boss_id, lock=True)
@@ -413,7 +413,7 @@ def stop_boss(
     boss_id: int,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss_service.sync_boss_lifecycle(db)
     boss = _boss_or_404(db, boss_id, lock=True)
@@ -451,7 +451,7 @@ def set_boss_image(
     payload: BossImageRequest,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss = _boss_or_404(db, boss_id, lock=True)
     details: dict[str, Any]
@@ -508,7 +508,7 @@ def boss_participants(
     boss_id: int,
     limit: int = Query(default=100, ge=1, le=500),
     _admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss = _boss_or_404(db, boss_id)
     rows = db.execute(
@@ -545,7 +545,7 @@ def boss_attacks(
     boss_id: int,
     limit: int = Query(default=100, ge=1, le=500),
     _admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss = _boss_or_404(db, boss_id)
     rows = db.execute(
@@ -579,7 +579,7 @@ def boss_attacks(
 def boss_rewards(
     boss_id: int,
     _admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     boss = _boss_or_404(db, boss_id)
     rows = db.execute(
@@ -617,7 +617,7 @@ def retry_boss_rewards(
     boss_id: int,
     request: Request,
     admin: AdminUser = Depends(get_current_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> dict:
     _boss_or_404(db, boss_id)
     try:

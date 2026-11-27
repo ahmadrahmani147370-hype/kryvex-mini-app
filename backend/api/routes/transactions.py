@@ -16,7 +16,7 @@ router = APIRouter(prefix="/transactions", tags=["transactions"])
 @router.get("", response_model=TransactionListResponse)
 def list_transactions(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     tx_type: str | None = Query(default=None, min_length=1, max_length=64),

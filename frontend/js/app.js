@@ -17,6 +17,7 @@ import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
 import { formatCountdown, projectEnergy } from "./energy.js";
 import { initBoss } from "./boss.js";
+import { createTapEngine } from "./tapEngine.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -26,13 +27,13 @@ let lastTapAt = 0;
 let earningTimer = null;
 let energyTimer = null;
 let liveSession = null;
-/** Last server-reported energy state (live mode). Display interpolation only. */
-let liveEnergy = null;
-/** Live tap queue: taps are sent to the backend in small batches, one request at a time. */
-const tapQueue = { pending: 0, inFlight: false, lastResponseAt: 0, timer: null, points: [] };
-const MAX_TAP_BATCH = 10;
-const MAX_PENDING_TAPS = 30;
+/**
+ * Live tap engine: one request per tap, sent immediately (parallel, never
+ * batched), reconciled with the server's authoritative balance and energy.
+ */
+let tapEngine = null;
 let energyResyncAt = 0;
+let lastTapToastAt = 0;
 
 function formatInt(n) {
   return Number(n).toLocaleString("en-US");
@@ -209,7 +210,7 @@ function renderEarning(snapshot) {
     setPill(homeStatus, "idle", "Idle");
     setPill(earnStatus, "idle", "Idle");
     if (homeCopy) {
-      homeCopy.textContent = "100 points per hour, up to 8 hours. Start a session on the Earn tab.";
+      homeCopy.textContent = `${formatInt(CONFIG.HOURLY_EARN_RATE)} points per hour, up to ${CONFIG.MAX_EARN_HOURS} hours. Start a session on the Earn tab.`;
     }
     if (startBtn) startBtn.disabled = false;
     if (collectBtn) collectBtn.disabled = true;
@@ -309,7 +310,7 @@ function renderProfile(snapshot) {
         li.innerHTML = `
           <div class="tx-top">
             <span>${escapeHtml(tx.type.replaceAll("_", " "))}</span>
-            <span class="tx-amount">+${formatInt(tx.amount)}</span>
+            <span class="tx-amount">${tx.amount < 0 ? "−" : "+"}${formatInt(Math.abs(tx.amount))}</span>
           </div>
           <div class="tx-meta">${escapeHtml(tx.description)}</div>
           <div class="tx-meta">${escapeHtml(formatDateTime(tx.createdAt))}</div>
@@ -426,6 +427,7 @@ function render(snapshot) {
   const remainingLabel = tapPaceLabel(snapshot);
   $$("[data-testid='balance']").forEach((el) => {
     el.textContent = formatInt(snapshot.balance);
+    el.dataset.pending = String(snapshot.pendingTaps || 0);
   });
   const remaining = $("[data-testid='remaining-taps']");
   const earnRemaining = $("[data-testid='earn-remaining-taps']");
@@ -453,12 +455,13 @@ function render(snapshot) {
       checkinBtn.textContent = "Come back tomorrow";
     } else {
       checkinBtn.disabled = false;
-      checkinBtn.textContent = "Claim 500 pts";
+      const reward = liveSession?.checkin?.daily_reward ?? CONFIG.DAILY_CHECKIN_REWARD;
+      checkinBtn.textContent = `Claim ${formatInt(reward)} pts`;
     }
   }
 
   const rankPoints = $("[data-testid='user-rank-points']");
-  if (rankPoints) rankPoints.textContent = `${formatInt(snapshot.balance)} pts`;
+  if (rankPoints && snapshot.mode !== "live") rankPoints.textContent = `${formatInt(snapshot.balance)} pts`;
 
   renderTapPaceCopy();
   renderEarning(snapshot);
@@ -492,14 +495,8 @@ function tickEnergy() {
   const mascot = $("#mascot-tap");
   const wasLocked = Boolean(mascot && mascot.disabled);
   const energy = applyMascotLock(snapshot);
-  if (liveSession && wasLocked && energy && !energy.depleted && energy.tappingEnabled && Date.now() > energyResyncAt) {
-    energyResyncAt = Date.now() + 5000;
-    api.tapStatus().then((status) => {
-      if (!liveSession) return;
-      liveSession.tapStatus = status;
-      setLiveEnergy(status);
-      applyMascotLock(liveSnapshot());
-    }).catch(() => {});
+  if (liveSession && wasLocked && energy && !energy.depleted && energy.tappingEnabled && tapEngine && tapEngine.isIdle()) {
+    resyncTapStatus();
   }
 }
 
@@ -607,10 +604,77 @@ function handleSocialAction(platform) {
   toast(SOCIAL_OPEN_MESSAGE, "info");
 }
 
-function handleSocialClaim() {
-  haptic("warning");
-  toast(SOCIAL_CLAIM_BLOCKED_MESSAGE, "warning");
-  store.assertSocialUnverified();
+const SOCIAL_PILL = {
+  not_started: ["not-started", SOCIAL_STATUS_LABELS.not_started],
+  pending_verification: ["pending", SOCIAL_STATUS_LABELS.pending],
+  pending: ["pending", SOCIAL_STATUS_LABELS.pending],
+  verified: ["verified", SOCIAL_STATUS_LABELS.verified],
+  rejected: ["rejected", SOCIAL_STATUS_LABELS.rejected],
+  unavailable_for_auto_verification: ["not-started", SOCIAL_STATUS_LABELS.unavailable],
+};
+
+/** Live social cards: status pills and claim buttons come from the server. */
+function renderSocialTasks() {
+  for (const item of liveSession?.social || []) {
+    const pill = $(`[data-testid='social-${item.platform}-status']`);
+    const claim = $(`[data-social-claim='${item.platform}']`);
+    if (item.claimed) {
+      setPill(pill, "claimed", "Claimed");
+    } else {
+      const [klass, label] = SOCIAL_PILL[item.status] || ["rejected", String(item.status).replaceAll("_", " ")];
+      setPill(pill, klass, label);
+    }
+    if (claim) {
+      claim.disabled = Boolean(item.claimed);
+      claim.textContent = item.claimed ? "Claimed" : "Claim";
+    }
+  }
+}
+
+async function handleSocialClaim(platform) {
+  if (!liveSession) {
+    haptic("warning");
+    toast(SOCIAL_CLAIM_BLOCKED_MESSAGE, "warning");
+    store.assertSocialUnverified();
+    return;
+  }
+  const item = (liveSession.social || []).find((entry) => entry.platform === platform);
+  if (!item) {
+    toast("This social task is not available yet.", "warning");
+    return;
+  }
+  if (item.claimed) {
+    toast("This social task reward was already claimed.", "info");
+    return;
+  }
+  try {
+    let status = item.status;
+    let reason = item.rejection_reason;
+    if (status !== "verified") {
+      // Telegram: the server checks channel membership via the bot.
+      // YouTube / X / TikTok: recorded for official review, never self-verified.
+      const submitted = await api.submitSocialTask(platform, {});
+      status = submitted.status;
+      reason = submitted.rejection_reason;
+    }
+    if (status === "verified") {
+      const claimed = await api.claimSocialTask(platform);
+      await refreshLive();
+      haptic("success");
+      toast(`Social task verified — +${formatInt(claimed.points_awarded ?? item.reward_points)} points.`, "success");
+      return;
+    }
+    await refreshLive();
+    haptic("warning");
+    if (platform === "telegram") {
+      toast(reason || "Join the official KRYVEX channel first, then tap Claim again.", "warning");
+    } else {
+      toast("Submitted. Rewards are added only after official verification — no points were added yet.", "info");
+    }
+  } catch (err) {
+    haptic("warning");
+    toast(err.message || "This social task cannot be claimed right now.", "warning");
+  }
 }
 
 async function handleStartSession() {
@@ -716,6 +780,30 @@ function selectLeaderboardPeriod(period) {
   const label = $("[data-testid='lb-period-label']");
   const names = { daily: "Daily", weekly: "Weekly", "all-time": "All-Time" };
   if (label) label.textContent = names[period] || "Daily";
+  if (liveSession) {
+    const requested = period;
+    api.getLeaderboard(apiPeriod(period)).then((board) => {
+      if (!liveSession) return;
+      const active = document.querySelector("[data-period].is-active")?.dataset.period;
+      if (active !== requested) return; // a newer tab was selected meanwhile
+      liveSession.leaderboard = board;
+      renderLiveExtras();
+    }).catch((err) => {
+      toast(err.message || "Could not load the leaderboard.", "warning");
+    });
+  }
+}
+
+/** UI tab ids use "all-time"; the API expects "all_time". */
+function apiPeriod(period) {
+  return period === "all-time" ? "all_time" : (period || "daily");
+}
+
+function playerLabel(entry) {
+  if (entry.username) return `@${entry.username}`;
+  if (entry.first_name) return entry.first_name;
+  if (entry.display_name) return entry.display_name;
+  return `Player #${entry.user_id ?? entry.id ?? "?"}`;
 }
 
 function bindEvents() {
@@ -744,7 +832,7 @@ function bindEvents() {
   $$("[data-social-claim]").forEach((btn) => {
     btn.addEventListener("click", (event) => {
       event.preventDefault();
-      handleSocialClaim();
+      handleSocialClaim(btn.dataset.socialClaim);
     });
   });
 
@@ -782,6 +870,11 @@ function bindEvents() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeDrawer();
   });
+  // Reopening / resuming the Mini App: re-read server energy & balance so the
+  // display never relies on a paused timer or a changed device clock.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && tapEngine && tapEngine.isIdle()) resyncTapStatus(true);
+  });
 }
 
 function startEarningClock() {
@@ -815,22 +908,27 @@ function liveSnapshot() {
   const tap = liveSession.tapStatus || {};
   const checkin = liveSession.checkin || {};
   const limit = tap.daily_tap_limit ?? CONFIG.DAILY_TAP_LIMIT;
+  const taps = tapEngine ? tapEngine.view() : null;
+  const tapsToday = (tap.taps_today || 0) + (taps ? taps.pending : 0);
   return {
     mode: "live",
-    balance: me.balance.current_points,
+    balance: taps && taps.ready ? taps.points : me.balance.current_points,
+    confirmedBalance: taps && taps.ready ? taps.confirmedPoints : me.balance.current_points,
+    pendingTaps: taps ? taps.pending : 0,
     totalEarned: me.balance.total_earned,
-    totalTaps: me.balance.total_taps,
-    tapsToday: tap.taps_today || 0,
-    remainingTaps: limit == null ? null : Math.max(0, limit - (tap.taps_today || 0)),
-    energy: liveEnergy,
+    totalTaps: taps && taps.ready ? taps.totalTaps : me.balance.total_taps,
+    tapsToday,
+    remainingTaps: limit == null ? null : Math.max(0, limit - tapsToday),
+    energy: taps ? taps.energy : null,
     checkinClaimedToday: Boolean(checkin.claimed_today),
     checkinStreak: checkin.current_streak || 0,
-    checkinHistory: (checkin.history || []).map((item) => ({
+    // API lists are newest-first; renderers expect chronological order.
+    checkinHistory: [...(checkin.history || [])].reverse().map((item) => ({
       date: item.checkin_date,
       amount: item.points_awarded,
       at: item.claimed_at,
     })),
-    taskHistory: (liveSession.profile?.task_history || []).map((item) => ({
+    taskHistory: [...(liveSession.profile?.task_history || [])].reverse().map((item) => ({
       date: item.at,
       amount: item.points_awarded,
       title: item.title,
@@ -843,7 +941,7 @@ function liveSnapshot() {
     socialStatuses: Object.fromEntries(
       (liveSession.social || []).map((item) => [item.platform, item.status]),
     ),
-    transactions: (liveSession.transactions || []).map((tx) => ({
+    transactions: [...(liveSession.transactions || [])].reverse().map((tx) => ({
       id: String(tx.id),
       type: tx.tx_type,
       amount: tx.amount,
@@ -863,7 +961,7 @@ async function refreshLive() {
     api.getTasks(),
     api.getSocialTasks(),
     api.getReferrals(),
-    api.getLeaderboard(document.querySelector("[data-period].is-active")?.dataset.period || "daily"),
+    api.getLeaderboard(apiPeriod(document.querySelector("[data-period].is-active")?.dataset.period || "daily")),
     api.getProfile(),
     api.getTransactions(),
   ]);
@@ -899,6 +997,23 @@ function renderLiveExtras() {
     const qualified = $("[data-testid='qualified-count']");
     if (invited) invited.textContent = String(referrals.invited_count);
     if (qualified) qualified.textContent = String(referrals.qualified_count);
+    const criteria = referrals.criteria;
+    if (criteria) {
+      const reward = $("[data-testid='referral-reward']");
+      if (reward) reward.textContent = formatInt(criteria.reward_points);
+      const days = $("[data-testid='req-active-days']");
+      if (days) days.textContent = `${criteria.min_active_days} distinct active days`;
+      const taps = $("[data-testid='req-taps']");
+      if (taps) taps.textContent = `${formatInt(criteria.min_taps)}+ valid taps or 1 verified mission`;
+    }
+    const list = $("[data-testid='friends-list']");
+    if (list) {
+      list.innerHTML = (referrals.invites || []).map((invite) => `
+        <li class="boss-lb-row">
+          <span class="boss-lb-name">${escapeHtml(invite.display_name || "Telegram user")}</span>
+          <span class="boss-lb-dmg">${escapeHtml(String(invite.status).replaceAll("_", " "))}<small>${formatInt(invite.active_days)} active ${invite.active_days === 1 ? "day" : "days"}</small></span>
+        </li>`).join("");
+    }
     const empty = $("[data-testid='friends-empty']");
     if (empty) {
       if (referrals.invites && referrals.invites.length) {
@@ -910,7 +1025,20 @@ function renderLiveExtras() {
       }
     }
   }
+  renderSocialTasks();
   const board = liveSession.leaderboard;
+  const boardList = $("[data-testid='leaderboard-list']");
+  if (board && boardList) {
+    const myId = liveSession.me?.user?.id;
+    boardList.innerHTML = (board.entries || []).map((entry) => {
+      const me = myId != null && entry.user_id === myId;
+      return `<li class="boss-lb-row${me ? " is-me" : ""}${entry.rank <= 3 ? ` top-${entry.rank}` : ""}">
+        <span class="boss-lb-rank">${entry.rank}</span>
+        <span class="boss-lb-name">${escapeHtml(playerLabel(entry))}${me ? " <em>(you)</em>" : ""}</span>
+        <span class="boss-lb-dmg">${formatInt(entry.points)}<small>pts</small></span>
+      </li>`;
+    }).join("");
+  }
   const emptyBoard = $("[data-testid='leaderboard-empty']");
   if (board && emptyBoard) {
     if (board.entries && board.entries.length) {
@@ -923,142 +1051,132 @@ function renderLiveExtras() {
   if (board && board.current_user_rank) {
     const rank = $("[data-testid='user-rank']");
     if (rank) rank.textContent = board.current_user_rank.rank ? `Rank: ${board.current_user_rank.rank}` : "Rank: --";
+    const rankPoints = $("[data-testid='user-rank-points']");
+    if (rankPoints) rankPoints.textContent = `${formatInt(board.current_user_rank.points || 0)} pts`;
   }
 }
 
-/** Store the backend's energy state (never computed or awarded locally). */
+/**
+ * Feed an authoritative backend snapshot (tap response, /taps/status, or the
+ * energy block of /auth/*) into the tap engine. Points and energy are never
+ * computed or awarded locally.
+ */
 function setLiveEnergy(source) {
   if (!source || typeof source.current_energy !== "number") return;
-  liveEnergy = {
-    current: source.current_energy,
-    max: source.max_energy ?? CONFIG.MAX_ENERGY,
-    perTap: source.energy_per_tap ?? CONFIG.ENERGY_PER_TAP,
-    regenSeconds: source.energy_regen_seconds ?? CONFIG.ENERGY_REGEN_SECONDS,
-    secondsToNext: source.seconds_to_next_energy ?? 0,
-    tappingEnabled: source.tapping_enabled ?? liveEnergy?.tappingEnabled ?? CONFIG.TAPPING_ENABLED,
-    observedAt: Date.now(),
-  };
   if (typeof source.tap_cooldown_ms === "number") CONFIG.TAP_COOLDOWN_MS = source.tap_cooldown_ms;
   if (typeof source.max_energy === "number") CONFIG.MAX_ENERGY = source.max_energy;
   if (typeof source.energy_per_tap === "number") CONFIG.ENERGY_PER_TAP = source.energy_per_tap;
   if (typeof source.energy_regen_seconds === "number") CONFIG.ENERGY_REGEN_SECONDS = source.energy_regen_seconds;
   if (typeof source.tapping_enabled === "boolean") CONFIG.TAPPING_ENABLED = source.tapping_enabled;
   if (typeof source.points_per_tap === "number") CONFIG.TAP_REWARD = source.points_per_tap;
-}
-
-function newBatchId() {
-  const rand = (window.crypto && window.crypto.randomUUID)
-    ? window.crypto.randomUUID()
-    : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-  return `tap_${rand}`;
-}
-
-function handleLiveTap(event) {
-  const view = currentEnergyView(liveSnapshot());
-  if (view && !view.tappingEnabled) {
-    haptic("warning");
-    toast("Tapping is temporarily disabled by the admin.", "warning");
-    return;
+  if (!tapEngine) return;
+  if (typeof source.current_points === "number" && typeof source.total_taps === "number") {
+    tapEngine.applyServer(source);
+  } else if (liveSession?.me?.balance) {
+    // /auth/* energy block: pair it with the balance from the same response.
+    tapEngine.applyServer({
+      ...source,
+      current_points: liveSession.me.balance.current_points,
+      total_taps: liveSession.me.balance.total_taps,
+    });
   }
-  const queued = tapQueue.pending + (tapQueue.inFlight ? tapQueue.inFlightCount || 0 : 0);
-  if (view && view.current - queued * view.perTap < view.perTap) {
-    haptic("warning");
-    applyMascotLock(liveSnapshot());
-    return;
-  }
-  if (tapQueue.pending >= MAX_PENDING_TAPS) return;
-  lastTapAt = Date.now();
-  tapQueue.pending += 1;
-  tapQueue.points.push(
-    event && typeof event.clientX === "number" ? { clientX: event.clientX, clientY: event.clientY } : null,
-  );
-  haptic("impact");
-  pulseMascot();
-  renderEnergy(liveSnapshot());
-  flushTapQueue();
 }
 
-function scheduleFlush(delayMs) {
-  if (tapQueue.timer) return;
-  tapQueue.timer = window.setTimeout(() => {
-    tapQueue.timer = null;
-    flushTapQueue();
-  }, Math.max(0, delayMs));
+function tapToast(message, kind = "warning") {
+  const now = Date.now();
+  if (now - lastTapToastAt < 1500) return;
+  lastTapToastAt = now;
+  toast(message, kind);
+}
+
+function renderTapState() {
+  if (!liveSession) return;
+  render(liveSnapshot());
 }
 
 /**
- * Send queued taps one request at a time. Points and energy shown on screen
- * come only from the backend response. When an admin configures a cooldown
- * the batch size is limited so the server never sees taps faster than it.
+ * Per-tap render: only what a tap changes (balance, energy, taps). Avoids
+ * rebuilding history lists on every tap so rapid tapping stays smooth.
  */
-async function flushTapQueue() {
-  if (!liveSession || tapQueue.inFlight || tapQueue.pending <= 0) return;
-  let count = Math.min(tapQueue.pending, MAX_TAP_BATCH);
-  const cooldown = Math.max(0, Number(CONFIG.TAP_COOLDOWN_MS) || 0);
-  if (cooldown > 0 && tapQueue.lastResponseAt) {
-    const sinceLast = Date.now() - tapQueue.lastResponseAt;
-    const allowed = Math.floor((sinceLast - 15) / cooldown);
-    if (allowed < 1) {
-      scheduleFlush(cooldown + 15 - sinceLast);
-      return;
+function renderTapOnly(snapshot) {
+  $$("[data-testid='balance']").forEach((el) => {
+    el.textContent = formatInt(snapshot.balance);
+    el.dataset.pending = String(snapshot.pendingTaps || 0);
+    el.dataset.confirmed = String(snapshot.confirmedBalance ?? "");
+  });
+  const profileBalance = $("[data-testid='profile-balance']");
+  if (profileBalance) profileBalance.textContent = formatInt(snapshot.balance);
+  const profileTaps = $("[data-testid='profile-taps']");
+  if (profileTaps) profileTaps.textContent = formatInt(snapshot.totalTaps);
+  const label = tapPaceLabel(snapshot);
+  const remaining = $("[data-testid='remaining-taps']");
+  const earnRemaining = $("[data-testid='earn-remaining-taps']");
+  if (remaining) remaining.textContent = label;
+  if (earnRemaining) earnRemaining.textContent = label;
+  renderCooldown();
+  applyMascotLock(snapshot);
+}
+
+/** Build the live tap engine once the session exists. */
+function createLiveTapEngine() {
+  tapEngine = createTapEngine({
+    send: (payload) => api.tap(payload),
+    onChange: () => renderTapOnly(liveSnapshot()),
+    onReject: (err, info) => {
+      haptic("warning");
+      const code = err && err.code;
+      if (code === "energy_depleted") {
+        tapToast("Energy depleted — that tap was not counted.");
+      } else if (code === "tapping_disabled") {
+        CONFIG.TAPPING_ENABLED = false;
+        tapToast(err.message || "Tapping is temporarily disabled by the admin.");
+      } else if (code === "network_error" || !err || !err.status) {
+        tapToast("Connection problem — the tap was not counted. Please try again.");
+      } else if (err.status === 401) {
+        tapToast("Your session expired — close and reopen KRYVEX to keep tapping. The tap was not counted.");
+      } else if (err.status >= 500) {
+        tapToast("Server error — the tap was not counted. Please try again.");
+      } else {
+        tapToast(`Tap not counted: ${err.message || "rejected by the server."}`);
+      }
+      if (info && info.dropped) console.info(`KRYVEX: ${info.dropped} queued tap(s) were not sent.`);
+    },
+    onResyncNeeded: () => resyncTapStatus(true),
+  });
+}
+
+/** Pull the authoritative balance/energy (after an unknown outcome or app resume). */
+function resyncTapStatus(force = false) {
+  if (!liveSession || !tapEngine) return Promise.resolve();
+  if (!force && Date.now() < energyResyncAt) return Promise.resolve();
+  energyResyncAt = Date.now() + 5000;
+  return api.tapStatus().then((status) => {
+    if (!liveSession) return;
+    liveSession.tapStatus = status;
+    setLiveEnergy(status);
+    renderTapState();
+  }).catch(() => {});
+}
+
+function handleLiveTap(event) {
+  const result = tapEngine ? tapEngine.tap() : { ok: false, reason: "not_ready" };
+  if (!result.ok) {
+    if (result.reason === "tapping_disabled") {
+      haptic("warning");
+      toast("Tapping is temporarily disabled by the admin.", "warning");
+    } else if (result.reason === "energy") {
+      haptic("warning");
+      applyMascotLock(liveSnapshot());
+    } else if (result.reason === "backlog") {
+      haptic("warning");
+      tapToast("Syncing your taps… please wait a moment.", "info");
     }
-    count = Math.min(count, allowed);
+    return;
   }
-  tapQueue.pending -= count;
-  const points = tapQueue.points.splice(0, count);
-  tapQueue.inFlight = true;
-  tapQueue.inFlightCount = count;
-  try {
-    const result = await api.tap({ tap_count: count, client_batch_id: newBatchId() });
-    liveSession.tapStatus = { ...(liveSession.tapStatus || {}), ...result };
-    liveSession.me.balance.current_points = result.current_points;
-    liveSession.me.balance.total_taps = result.total_taps;
-    setLiveEnergy(result);
-    const accepted = Math.max(0, Number(result.tap_count) || 0);
-    const perTapPoints = accepted > 0 ? Math.max(1, Math.round((result.points_awarded || 0) / accepted)) : 0;
-    for (let i = 0; i < Math.min(accepted, 12); i += 1) {
-      const point = points[i] || points[points.length - 1] || null;
-      window.setTimeout(() => spawnPlusOne(point, perTapPoints), i * 45);
-    }
-    if (accepted < count) {
-      tapQueue.pending = 0;
-      tapQueue.points = [];
-    }
-  } catch (err) {
-    if (err && err.detail && typeof err.detail === "object") setLiveEnergy(err.detail);
-    if (err && err.code === "energy_depleted") {
-      tapQueue.pending = 0;
-      tapQueue.points = [];
-      haptic("warning");
-    } else if (err && err.code === "tapping_disabled") {
-      tapQueue.pending = 0;
-      tapQueue.points = [];
-      haptic("warning");
-      toast(err.message || "Tapping is temporarily disabled.", "warning");
-    } else if (err && err.status === 429 && /cooldown/i.test(err.message || "")) {
-      // Admin cooldown: keep the taps queued and retry after the server's wait.
-      tapQueue.pending = Math.min(MAX_PENDING_TAPS, tapQueue.pending + count);
-      tapQueue.points = points.concat(tapQueue.points).slice(0, MAX_PENDING_TAPS);
-      tapQueue.lastResponseAt = Date.now();
-      tapQueue.inFlight = false;
-      tapQueue.inFlightCount = 0;
-      scheduleFlush(Math.max(cooldown || 200, 200));
-      return;
-    } else {
-      tapQueue.pending = 0;
-      tapQueue.points = [];
-      haptic("warning");
-      toast(err.message || "Tap was not accepted.", "warning");
-    }
-  } finally {
-    if (tapQueue.inFlight) {
-      tapQueue.inFlight = false;
-      tapQueue.inFlightCount = 0;
-      tapQueue.lastResponseAt = Date.now();
-    }
-  }
-  render(liveSnapshot());
-  if (tapQueue.pending > 0) flushTapQueue();
+  lastTapAt = Date.now();
+  haptic("impact");
+  pulseMascot();
+  spawnPlusOne(event, result.amount);
 }
 
 async function boot() {
@@ -1073,6 +1191,8 @@ async function boot() {
       const config = await api.publicConfig();
       applyPublicConfig(config);
       liveSession = { me: auth, tapStatus: {}, earning: null, checkin: {}, tasks: [], social: [], referrals: null, leaderboard: null, profile: null, transactions: [] };
+      createLiveTapEngine();
+      tapEngine.setRules(config || {});
       await refreshLive();
       console.info("KRYVEX live backend connected.");
     } else {

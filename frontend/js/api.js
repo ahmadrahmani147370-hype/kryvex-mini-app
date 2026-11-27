@@ -33,7 +33,7 @@ function previewError(path) {
   return err;
 }
 
-async function request(path, { method = "GET", body = undefined, auth = true } = {}) {
+async function request(path, { method = "GET", body = undefined, auth = true, timeoutMs = 0 } = {}) {
   if (!isBackendConnected()) {
     throw previewError(path);
   }
@@ -49,7 +49,25 @@ async function request(path, { method = "GET", body = undefined, auth = true } =
   }
 
   const prefix = `${apiBaseUrl}/api/v1`;
-  const res = await fetch(`${prefix}${path}`, init);
+  let timer = null;
+  if (timeoutMs > 0 && typeof AbortController === "function") {
+    const controller = new AbortController();
+    init.signal = controller.signal;
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+  }
+  let res;
+  try {
+    res = await fetch(`${prefix}${path}`, init);
+  } catch (cause) {
+    if (timer) clearTimeout(timer);
+    // Network failure / timeout: the server outcome is unknown (no status).
+    const err = new Error("Network error — check your connection.");
+    err.status = null;
+    err.code = "network_error";
+    err.cause = cause;
+    throw err;
+  }
+  if (timer) clearTimeout(timer);
   const contentType = res.headers.get("content-type") || "";
   const payload = contentType.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
@@ -64,6 +82,8 @@ async function request(path, { method = "GET", body = undefined, auth = true } =
     err.detail = detail;
     const retryAfter = Number(res.headers.get("retry-after"));
     err.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : null;
+    const preciseMs = Number(res.headers.get("x-retry-after-ms"));
+    err.retryAfterPreciseMs = Number.isFinite(preciseMs) && preciseMs >= 0 ? preciseMs : null;
     throw err;
   }
   return payload;
@@ -85,7 +105,8 @@ export const api = {
     return request("/taps/status");
   },
   tap(payload) {
-    return request("/taps", { method: "POST", body: payload ?? {} });
+    // One tap per request; a hung request is aborted so it is retried with the same id.
+    return request("/taps", { method: "POST", body: payload ?? {}, timeoutMs: 15000 });
   },
   earningStatus() {
     return request("/earning/status");

@@ -240,7 +240,7 @@ def build_public_config(db: Session) -> PublicConfigResponse:
 )
 def authenticate_telegram(
     payload: TelegramAuthRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> AuthResponse:
     settings = get_settings()
     try:
@@ -288,7 +288,7 @@ def authenticate_telegram(
 @router.get("/auth/me", response_model=MeResponse)
 def read_me(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> MeResponse:
     balance = get_user_balance(db, current_user)
     return MeResponse(
@@ -299,5 +299,5 @@ def read_me(
 
 
 @router.get("/config/public", response_model=PublicConfigResponse, tags=["config"])
-def read_public_config(db: Session = Depends(get_db)) -> PublicConfigResponse:
+def read_public_config(db: Session = Depends(get_db, scope="function")) -> PublicConfigResponse:
     return build_public_config(db)

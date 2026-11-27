@@ -121,7 +121,7 @@ def _manual_submit_status(verification_mode: str) -> str:
 @router.get("", response_model=SocialTaskListResponse)
 def list_social_tasks(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SocialTaskListResponse:
     accounts = (
         db.execute(
@@ -144,7 +144,7 @@ def submit_social_task(
     platform: SocialPlatform,
     payload: SocialSubmitRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SocialSubmitResponse:
     if platform not in VALID_PLATFORMS:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Social task not found.")
@@ -213,7 +213,7 @@ def submit_social_task(
 def claim_social_task(
     platform: SocialPlatform,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> SocialClaimResponse:
     account = _enabled_account(db, platform)
     verification = db.execute(

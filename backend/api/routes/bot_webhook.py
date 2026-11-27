@@ -26,7 +26,7 @@ def _unauthorized() -> HTTPException:
 def telegram_bot_webhook(
     request: Request,
     payload: dict[str, Any],
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     x_telegram_bot_api_secret_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     settings = get_settings()

@@ -16,7 +16,15 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_db(request: Request) -> Iterator[Session]:
-    """Yield a SQLAlchemy session and commit on success."""
+    """Yield a SQLAlchemy session and commit on success.
+
+    Routes must declare this with ``Depends(get_db, scope="function")`` so the
+    commit runs *before* the response is sent. With FastAPI's default
+    ("request") scope the code after ``yield`` runs after the client already
+    received the response, which let the Mini App see a balance that was not
+    committed yet (and a failed commit would have reported points that were
+    never saved).
+    """
     factory = getattr(request.app.state, "sessionmaker", None) or get_sessionmaker()
     session = factory()
     try:
@@ -39,7 +47,7 @@ def _unauthorized(detail: str) -> HTTPException:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> User:
     """Verify the Bearer JWT, load the user from PostgreSQL, and block banned/suspended accounts."""
     if (

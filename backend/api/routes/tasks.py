@@ -65,7 +65,7 @@ def _ensure_requirements(db: Session, user: User, task: Task, today: date) -> No
 @router.get("", response_model=TaskListResponse)
 def list_tasks(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TaskListResponse:
     today = _today()
     tasks = (
@@ -103,7 +103,7 @@ def list_tasks(
 def claim_task(
     task_id: int,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ) -> TaskClaimResponse:
     task = db.get(Task, task_id)
     if task is None or not task.is_active or task.category not in LISTABLE_CATEGORIES:

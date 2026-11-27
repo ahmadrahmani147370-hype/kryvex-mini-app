@@ -612,3 +612,35 @@ The Boss tests cover:
 - Auth and admin permissions
 - Image upload validation
 - A migration up → down → up round trip
+
+## Tap processing (one tap = one request = one point)
+
+How a tap works in the live Mini App (`frontend/js/tapEngine.js` + `POST /api/v1/taps`):
+
+1. Every tap gets its own idempotency id (`client_batch_id`) and is sent **immediately** as
+   its own request (`tap_count: 1`). Up to 4 tap requests run in parallel; nothing waits for
+   "more taps" and the button is never disabled because a request is pending.
+2. The server locks the user row, validates `tapping_enabled`, the cooldown, the per-minute
+   rate limit and energy (server UTC timestamps only), credits exactly `points_per_tap`
+   through the immutable ledger, and **commits before the response is sent** (all routes use
+   `Depends(get_db, scope="function")`).
+3. The balance shown is `last server balance + taps still in flight`. Server snapshots are
+   ordered by `total_taps`, so stale / out-of-order responses never move the balance back.
+   Rejected taps are rolled back with a clear message; network failures are retried with the
+   **same** id (never double-credited) and then rolled back + resynced if still unknown.
+
+Rules (admin-configurable in **Admin → Settings**): 1 point per tap, max energy 1,000,
+1 energy per tap, +1 energy every 3 seconds (also while the app is closed), no daily limit,
+`tap_cooldown_ms = 0` by default (the 0.2 s cooldown was removed on request; set it back to
+`200` at any time — the client then paces taps to the server cooldown automatically).
+
+Tests:
+
+```bash
+pytest -q tests/backend/test_tap_reliability.py      # 13 tap scenarios, real Postgres + real concurrency
+node tests/frontend/test_tap_engine.mjs              # tap engine (out-of-order, retries, rollback)
+node tests/frontend/test_tap_live_e2e.mjs            # headless Chrome against the real backend + Postgres
+```
+
+Migration `0006_taps_user_created_index` only adds an index on `taps (user_id, created_at)`
+for the per-minute rate check (no data is changed).
