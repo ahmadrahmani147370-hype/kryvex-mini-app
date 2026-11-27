@@ -20,6 +20,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     Text,
     UniqueConstraint,
     text,
@@ -659,3 +660,351 @@ class SystemSetting(Base):
     )
 
     updated_by_admin: Mapped[AdminUser | None] = relationship()
+
+
+# ---------------------------------------------------------------------------
+# Global multiplayer Boss Battle (migration 0005)
+# ---------------------------------------------------------------------------
+
+BOSS_STATUSES = ("upcoming", "active", "defeated", "expired", "stopped")
+
+
+class BossImage(Base):
+    """Admin-uploaded Boss artwork stored in PostgreSQL.
+
+    Render's free plan has an ephemeral filesystem, so uploads live in the
+    database (validated PNG/JPEG/WEBP/GIF only, size-limited) and are served
+    by ``GET /api/v1/boss/images/{id}``.
+    """
+
+    __tablename__ = "boss_images"
+    __table_args__ = (
+        CheckConstraint(
+            "content_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')",
+            name="content_type",
+        ),
+        CheckConstraint("size_bytes > 0", name="size_bytes_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    content_type: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    uploaded_by_admin_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("admin_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+
+class Boss(Base):
+    __tablename__ = "bosses"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('upcoming', 'active', 'defeated', 'expired', 'stopped')",
+            name="status",
+        ),
+        CheckConstraint("total_hp > 0", name="total_hp_positive"),
+        CheckConstraint(
+            "current_hp >= 0 AND current_hp <= total_hp", name="current_hp_range"
+        ),
+        CheckConstraint("end_time > start_time", name="end_after_start"),
+        CheckConstraint("attack_damage_min >= 1", name="attack_damage_min_positive"),
+        CheckConstraint(
+            "attack_damage_max >= attack_damage_min", name="attack_damage_max_gte_min"
+        ),
+        CheckConstraint("max_attack_energy > 0", name="max_attack_energy_positive"),
+        CheckConstraint(
+            "energy_per_attack > 0 AND energy_per_attack <= max_attack_energy",
+            name="energy_per_attack_range",
+        ),
+        CheckConstraint("energy_regen_seconds > 0", name="energy_regen_seconds_positive"),
+        CheckConstraint(
+            "attack_cooldown_seconds >= 0", name="attack_cooldown_seconds_non_negative"
+        ),
+        CheckConstraint(
+            "participation_reward >= 0", name="participation_reward_non_negative"
+        ),
+        CheckConstraint(
+            "min_damage_for_participation >= 1",
+            name="min_damage_for_participation_positive",
+        ),
+        CheckConstraint("rank_1_reward >= 0", name="rank_1_reward_non_negative"),
+        CheckConstraint("rank_2_reward >= 0", name="rank_2_reward_non_negative"),
+        CheckConstraint("rank_3_reward >= 0", name="rank_3_reward_non_negative"),
+        CheckConstraint(
+            "rank_4_to_10_reward >= 0", name="rank_4_to_10_reward_non_negative"
+        ),
+        CheckConstraint("total_participants >= 0", name="total_participants_non_negative"),
+        CheckConstraint("total_damage >= 0", name="total_damage_non_negative"),
+        CheckConstraint("total_attacks >= 0", name="total_attacks_non_negative"),
+        # Database-level guarantee: at most one active Boss at any time.
+        Index(
+            "uq_bosses_single_active",
+            "status",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index("ix_bosses_status_start_time", "status", "start_time"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'/assets/kryvex-boss.svg'")
+    )
+    total_hp: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    current_hp: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'upcoming'")
+    )
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    defeated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    attack_damage_min: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("10")
+    )
+    attack_damage_max: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("25")
+    )
+    max_attack_energy: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("100")
+    )
+    energy_per_attack: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
+    )
+    energy_regen_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("60")
+    )
+    attack_cooldown_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("2")
+    )
+
+    participation_reward: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("500")
+    )
+    min_damage_for_participation: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1")
+    )
+    rank_1_reward: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("10000")
+    )
+    rank_2_reward: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("5000")
+    )
+    rank_3_reward: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("2500")
+    )
+    rank_4_to_10_reward: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1000")
+    )
+
+    total_participants: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    total_damage: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    total_attacks: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    rewards_distributed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by_admin_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("admin_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+
+class BossParticipant(Base):
+    __tablename__ = "boss_participants"
+    __table_args__ = (
+        UniqueConstraint("boss_id", "user_id", name="uq_boss_participants_boss_user"),
+        CheckConstraint("current_energy >= 0", name="current_energy_non_negative"),
+        CheckConstraint("total_damage >= 0", name="total_damage_non_negative"),
+        CheckConstraint("attack_count >= 0", name="attack_count_non_negative"),
+        Index(
+            "ix_boss_participants_leaderboard",
+            "boss_id",
+            text("total_damage DESC"),
+            text("first_attack_at ASC"),
+            "user_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    boss_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bosses.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    current_energy: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_energy_update: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    last_attack_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    total_damage: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    attack_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    first_attack_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+    user: Mapped[User] = relationship()
+
+
+class BossAttack(Base):
+    """Append-only attack log. UPDATE is blocked by a Postgres trigger (rows are
+    removed only by ON DELETE CASCADE when a user or Boss is deleted)."""
+
+    __tablename__ = "boss_attacks"
+    __table_args__ = (
+        UniqueConstraint(
+            "boss_id", "user_id", "idempotency_key", name="uq_boss_attacks_idempotency"
+        ),
+        CheckConstraint("damage_dealt > 0", name="damage_dealt_positive"),
+        CheckConstraint("boss_hp_before > 0", name="boss_hp_before_positive"),
+        CheckConstraint(
+            "boss_hp_after >= 0 AND boss_hp_after = boss_hp_before - damage_dealt",
+            name="boss_hp_after_consistent",
+        ),
+        CheckConstraint("energy_spent > 0", name="energy_spent_positive"),
+        Index("ix_boss_attacks_boss_id_created_at", "boss_id", text("created_at DESC")),
+        Index(
+            "uq_boss_attacks_single_killing_blow",
+            "boss_id",
+            unique=True,
+            postgresql_where=text("is_killing_blow"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    boss_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bosses.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    damage_dealt: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    boss_hp_before: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    boss_hp_after: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    energy_spent: Mapped[int] = mapped_column(Integer, nullable=False)
+    energy_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_killing_blow: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+    user: Mapped[User] = relationship()
+
+
+class BossRewardDistribution(Base):
+    __tablename__ = "boss_reward_distributions"
+    __table_args__ = (
+        UniqueConstraint(
+            "boss_id", "user_id", "reward_type", name="uq_boss_reward_distributions_once"
+        ),
+        CheckConstraint(
+            "reward_type IN ('participation', 'leaderboard_rank')", name="reward_type"
+        ),
+        CheckConstraint("status IN ('pending', 'credited', 'failed')", name="status"),
+        CheckConstraint("amount > 0", name="amount_positive"),
+        CheckConstraint(
+            "(reward_type = 'leaderboard_rank' AND rank_position BETWEEN 1 AND 10) "
+            "OR (reward_type = 'participation')",
+            name="rank_position_valid",
+        ),
+        CheckConstraint(
+            "status <> 'credited' OR transaction_id IS NOT NULL",
+            name="credited_has_transaction",
+        ),
+        Index("ix_boss_reward_distributions_boss_status", "boss_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    boss_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bosses.id", ondelete="RESTRICT"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    reward_type: Mapped[str] = mapped_column(Text, nullable=False)
+    rank_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'pending'")
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    transaction_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("transactions.id", ondelete="RESTRICT"),
+        nullable=True,
+        unique=True,
+    )
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    credited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+
+    user: Mapped[User] = relationship()
+
+
+class BossEventHistory(Base):
+    __tablename__ = "boss_event_history"
+    __table_args__ = (
+        CheckConstraint("actor_type IN ('system', 'admin', 'player')", name="actor_type"),
+        Index("ix_boss_event_history_boss_id_created_at", "boss_id", text("created_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    boss_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("bosses.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_type: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    details_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )

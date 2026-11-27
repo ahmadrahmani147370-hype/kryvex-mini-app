@@ -47,6 +47,7 @@
           <button type="button" class="nav-tab is-active" data-tab="analytics" data-testid="tab-analytics">Analytics</button>
           <button type="button" class="nav-tab" data-tab="users" data-testid="tab-users">Users</button>
           <button type="button" class="nav-tab" data-tab="game" data-testid="tab-game">Game</button>
+          <button type="button" class="nav-tab" data-tab="boss" data-testid="tab-boss">Boss Battle</button>
           <button type="button" class="nav-tab" data-tab="social" data-testid="tab-social">Social</button>
           <button type="button" class="nav-tab" data-tab="transactions" data-testid="tab-transactions">Transactions</button>
           <button type="button" class="nav-tab" data-tab="audit" data-testid="tab-audit">Audit</button>
@@ -104,6 +105,115 @@
               </label>
               <label>Reward points <input name="reward_points" type="number" min="0" value="500" required /></label>
               <button type="submit" class="btn btn-secondary">Add task</button>
+            </form>
+          </article>
+        </section>
+
+        <section class="panel" data-panel="boss" data-testid="panel-boss" hidden>
+          <article class="card">
+            <h2>Boss battles</h2>
+            <p class="muted">Only one Boss can be active at a time. Rewards are credited automatically and exactly once when a Boss is defeated.</p>
+            <div id="boss-list" data-testid="boss-list" class="list"></div>
+          </article>
+
+          <article class="card" id="boss-detail-card" data-testid="boss-detail" hidden>
+            <h2>Manage: <span id="boss-detail-name">—</span></h2>
+            <div class="boss-detail-head">
+              <img id="boss-detail-img" src="/assets/kryvex-boss.svg" alt="Boss artwork" width="72" height="72" />
+              <div id="boss-detail-stats" class="meta"></div>
+            </div>
+            <div class="boss-image-tools">
+              <label>Preset image
+                <select id="boss-preset-select" data-testid="boss-preset-select"></select>
+              </label>
+              <button type="button" class="btn btn-secondary" id="boss-preset-apply" data-testid="boss-preset-apply">Use preset</button>
+              <label>Upload image (PNG/JPEG/WEBP/GIF, ≤ 1 MB)
+                <input type="file" id="boss-image-file" accept="image/png,image/jpeg,image/webp,image/gif" data-testid="boss-image-file" />
+              </label>
+            </div>
+            <form id="boss-edit-form" data-testid="boss-edit-form" class="settings-form">
+              <h3>Edit details &amp; rules</h3>
+              <label>Name <input name="name" maxlength="80" required /></label>
+              <label>Description <textarea name="description" maxlength="500"></textarea></label>
+              <div class="boss-grid boss-grid-1">
+                <label>Total HP <input name="total_hp" type="number" min="1" required /></label>
+                <label>End time <input name="end_time" type="datetime-local" required /></label>
+              </div>
+              <fieldset class="boss-fieldset">
+                <legend>Attack &amp; energy rules</legend>
+                <div class="boss-grid">
+                  <label>Damage min <input name="attack_damage_min" type="number" min="1" value="10" required /></label>
+                  <label>Damage max <input name="attack_damage_max" type="number" min="1" value="25" required /></label>
+                  <label>Max energy <input name="max_attack_energy" type="number" min="1" value="100" required /></label>
+                  <label>Energy / attack <input name="energy_per_attack" type="number" min="1" value="1" required /></label>
+                  <label>Regen seconds <input name="energy_regen_seconds" type="number" min="1" value="60" required /></label>
+                  <label>Cooldown (s) <input name="attack_cooldown_seconds" type="number" min="0" value="2" required /></label>
+                </div>
+              </fieldset>
+              <fieldset class="boss-fieldset">
+                <legend>Rewards (KRYVEX points, paid only on defeat)</legend>
+                <div class="boss-grid">
+                  <label>Participation <input name="participation_reward" type="number" min="0" value="500" required /></label>
+                  <label>Min damage <input name="min_damage_for_participation" type="number" min="1" value="1" required /></label>
+                  <label>Rank #1 <input name="rank_1_reward" type="number" min="0" value="10000" required /></label>
+                  <label>Rank #2 <input name="rank_2_reward" type="number" min="0" value="5000" required /></label>
+                  <label>Rank #3 <input name="rank_3_reward" type="number" min="0" value="2500" required /></label>
+                  <label>Ranks #4–10 <input name="rank_4_to_10_reward" type="number" min="0" value="1000" required /></label>
+                </div>
+              </fieldset>
+              <button type="submit" class="btn btn-primary" data-testid="boss-save">Save changes</button>
+            </form>
+            <div class="boss-subtabs" role="tablist">
+              <button type="button" class="nav-tab is-active" data-boss-view="participants" data-testid="boss-view-participants">Rankings</button>
+              <button type="button" class="nav-tab" data-boss-view="attacks" data-testid="boss-view-attacks">Attacks</button>
+              <button type="button" class="nav-tab" data-boss-view="rewards" data-testid="boss-view-rewards">Rewards</button>
+              <button type="button" class="nav-tab" data-boss-view="events" data-testid="boss-view-events">Events</button>
+            </div>
+            <div id="boss-subview" data-testid="boss-subview" class="list"></div>
+          </article>
+
+          <article class="card">
+            <h2>Create / schedule a Boss</h2>
+            <form id="boss-create-form" data-testid="boss-create-form" class="settings-form">
+              <label>Name <input name="name" maxlength="80" required placeholder="Void Titan" /></label>
+              <label>Description <textarea name="description" maxlength="500" placeholder="Optional lore"></textarea></label>
+              <label>Image
+                <select name="image_preset" data-testid="boss-create-preset"></select>
+              </label>
+              <div class="boss-grid">
+                <label>Total HP <input name="total_hp" type="number" min="1" value="1000000" required /></label>
+                <label>Duration (hours) <input name="duration_hours" type="number" min="0.1" step="0.1" max="720" value="24" required /></label>
+              </div>
+              <label>Start
+                <select name="start_mode" data-testid="boss-start-mode">
+                  <option value="now">Start now (if no Boss is active)</option>
+                  <option value="schedule">Schedule</option>
+                </select>
+              </label>
+              <label data-boss-schedule hidden>Start time <input name="start_time" type="datetime-local" data-testid="boss-start-time" /></label>
+              <fieldset class="boss-fieldset">
+                <legend>Attack &amp; energy rules</legend>
+                <div class="boss-grid">
+                  <label>Damage min <input name="attack_damage_min" type="number" min="1" value="10" required /></label>
+                  <label>Damage max <input name="attack_damage_max" type="number" min="1" value="25" required /></label>
+                  <label>Max energy <input name="max_attack_energy" type="number" min="1" value="100" required /></label>
+                  <label>Energy / attack <input name="energy_per_attack" type="number" min="1" value="1" required /></label>
+                  <label>Regen seconds <input name="energy_regen_seconds" type="number" min="1" value="60" required /></label>
+                  <label>Cooldown (s) <input name="attack_cooldown_seconds" type="number" min="0" value="2" required /></label>
+                </div>
+              </fieldset>
+              <fieldset class="boss-fieldset">
+                <legend>Rewards (KRYVEX points, paid only on defeat)</legend>
+                <div class="boss-grid">
+                  <label>Participation <input name="participation_reward" type="number" min="0" value="500" required /></label>
+                  <label>Min damage <input name="min_damage_for_participation" type="number" min="1" value="1" required /></label>
+                  <label>Rank #1 <input name="rank_1_reward" type="number" min="0" value="10000" required /></label>
+                  <label>Rank #2 <input name="rank_2_reward" type="number" min="0" value="5000" required /></label>
+                  <label>Rank #3 <input name="rank_3_reward" type="number" min="0" value="2500" required /></label>
+                  <label>Ranks #4–10 <input name="rank_4_to_10_reward" type="number" min="0" value="1000" required /></label>
+                </div>
+              </fieldset>
+              <button type="submit" class="btn btn-primary" data-testid="boss-create-submit">Create Boss</button>
             </form>
           </article>
         </section>

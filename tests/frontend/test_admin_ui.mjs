@@ -252,6 +252,75 @@ async function main() {
     await assert("admin can save energy settings", true, "saved unchanged values");
     await noOverflow(page, "game settings");
     await assert("zero console errors on game settings", consoleErrors.length === 0, consoleErrors.join(" || ") || "none");
+
+    // Boss Battle admin tab: create (scheduled), manage, preset image, subviews, stop.
+    await page.click("[data-testid='tab-boss']");
+    await page.waitForSelector("[data-testid='panel-boss']:not([hidden])", { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelector("[data-testid='boss-create-preset'] option"), { timeout: 10000 });
+    const bossName = `UI Golem ${Date.now() % 100000}`;
+    await page.evaluate((name) => {
+      const form = document.querySelector("[data-testid='boss-create-form']");
+      form.elements.name.value = name;
+      form.elements.total_hp.value = "250000";
+      form.elements.duration_hours.value = "12";
+      form.elements.image_preset.value = "cyber-golem";
+      form.elements.start_mode.value = "schedule";
+      form.elements.start_mode.dispatchEvent(new Event("change", { bubbles: true }));
+      const start = new Date(Date.now() + 3 * 3600 * 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      form.elements.start_time.value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T${pad(start.getHours())}:${pad(start.getMinutes())}`;
+    }, bossName);
+    await page.click("[data-testid='boss-create-submit']");
+    await page.waitForFunction((name) => /created \(upcoming\)/.test(document.body.innerText) && document.querySelector("[data-testid='boss-list']").innerText.includes(name), { timeout: 10000 }, bossName);
+    await assert("admin can schedule an upcoming Boss from the Boss Battle tab", true, bossName);
+    await page.waitForFunction(() => !document.querySelector("[data-testid='boss-detail']").hidden, { timeout: 10000 });
+    const bossDetail = await page.evaluate(() => ({
+      name: document.querySelector("#boss-detail-name").textContent,
+      img: document.querySelector("#boss-detail-img").getAttribute("src"),
+      hp: document.querySelector("[data-testid='boss-edit-form']").elements.total_hp.value,
+      cooldown: document.querySelector("[data-testid='boss-edit-form']").elements.attack_cooldown_seconds.value,
+      regen: document.querySelector("[data-testid='boss-edit-form']").elements.energy_regen_seconds.value,
+      maxEnergy: document.querySelector("[data-testid='boss-edit-form']").elements.max_attack_energy.value,
+      rank1: document.querySelector("[data-testid='boss-edit-form']").elements.rank_1_reward.value,
+    }));
+    await assert(
+      "Boss manage panel shows preset image and default rules (100 energy, 60s regen, 2s cooldown)",
+      bossDetail.name.includes(bossName) && bossDetail.img === "/assets/bosses/cyber-golem.svg" && bossDetail.hp === "250000" &&
+        bossDetail.maxEnergy === "100" && bossDetail.regen === "60" && bossDetail.cooldown === "2" && bossDetail.rank1 === "10000",
+      JSON.stringify(bossDetail),
+    );
+    await page.select("[data-testid='boss-preset-select']", "void-titan");
+    await page.click("[data-testid='boss-preset-apply']");
+    await page.waitForFunction(() => document.querySelector("#boss-detail-img").getAttribute("src") === "/assets/bosses/void-titan.svg", { timeout: 10000 });
+    await assert("admin can switch the Boss image to a preset", true);
+    await page.evaluate(() => { document.querySelector("[data-testid='boss-edit-form']").elements.participation_reward.value = "750"; });
+    await page.click("[data-testid='boss-save']");
+    await page.waitForFunction(() => /Boss updated/.test(document.body.innerText), { timeout: 10000 });
+    for (const view of ["attacks", "rewards", "events", "participants"]) {
+      await page.click(`[data-testid='boss-view-${view}']`);
+      await page.waitForFunction((v) => document.querySelector(`[data-testid='boss-view-${v}']`).classList.contains("is-active") && document.querySelector("[data-testid='boss-subview']").innerText.trim().length > 0, { timeout: 10000 }, view);
+    }
+    const events = await page.evaluate(async () => {
+      document.querySelector("[data-testid='boss-view-events']").click();
+      await new Promise((r) => setTimeout(r, 600));
+      return document.querySelector("[data-testid='boss-subview']").innerText;
+    });
+    await assert("Boss events list shows created + edited history", /created/.test(events) && /edited/.test(events), events.slice(0, 200));
+    await noOverflow(page, "boss admin");
+    await page.screenshot({ path: path.join(ROOT, "preview-shots", "11-admin-boss.png"), type: "png", fullPage: false });
+    await page.evaluate(() => { window.confirm = () => true; });
+    const stopSelector = await page.evaluate((name) => {
+      const item = [...document.querySelectorAll(".boss-item")].find((el) => el.innerText.includes(name));
+      return item ? `[data-testid='${item.dataset.testid}'] [data-boss-stop]` : null;
+    }, bossName);
+    await page.click(stopSelector);
+    await page.waitForFunction((name) => {
+      const item = [...document.querySelectorAll(".boss-item")].find((el) => el.innerText.includes(name));
+      return item && /stopped/.test(item.innerText);
+    }, { timeout: 10000 }, bossName);
+    await assert("admin can stop a Boss battle", true);
+    await assert("zero console/page errors on Boss Battle admin tab", consoleErrors.length === 0 && pageErrors.length === 0, [...consoleErrors, ...pageErrors].join(" || ") || "none");
+
     await page.click("[data-testid='tab-analytics']").catch(() => {});
 
     const shotsDir = path.join(ROOT, "preview-shots");

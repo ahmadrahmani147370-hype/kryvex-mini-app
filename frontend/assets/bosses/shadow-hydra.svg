@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Shadow Hydra boss">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#3e1d78"/><stop offset="1" stop-color="#0e051e"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".5" stop-color="#f5c542"/><stop offset="1" stop-color="#b9831a"/></linearGradient>
+    <linearGradient id="scale" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a56da"/><stop offset="1" stop-color="#2b1157"/></linearGradient>
+  </defs>
+  <circle cx="128" cy="128" r="120" fill="url(#bg)" stroke="url(#gold)" stroke-width="6"/>
+  <path d="M128 230c-30-30-36-70-20-104M128 230c30-30 36-70 20-104M128 230V112" stroke="url(#scale)" stroke-width="22" fill="none" stroke-linecap="round"/>
+  <path d="M84 70c18-14 38-8 44 10-10 16-34 18-50 6z" fill="url(#scale)" stroke="url(#gold)" stroke-width="3"/>
+  <path d="M172 70c-18-14-38-8-44 10 10 16 34 18 50 6z" fill="url(#scale)" stroke="url(#gold)" stroke-width="3"/>
+  <path d="M108 52c12-14 28-14 40 0l-4 34h-32z" fill="url(#scale)" stroke="url(#gold)" stroke-width="3"/>
+  <circle cx="96" cy="76" r="4" fill="#ffd54a"/><circle cx="160" cy="76" r="4" fill="#ffd54a"/>
+  <circle cx="120" cy="64" r="4" fill="#ffd54a"/><circle cx="136" cy="64" r="4" fill="#ffd54a"/>
+  <path d="M112 44l-8-16M144 44l8-16M78 64l-14-6M178 64l14-6" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+</svg>

@@ -16,6 +16,7 @@ import { getInitDataForAuthHeader, haptic, initTelegram } from "./telegram.js";
 import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
 import { formatCountdown, projectEnergy } from "./energy.js";
+import { initBoss } from "./boss.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -139,6 +140,7 @@ function showView(name) {
   document.body.dataset.view = name;
   const main = $("#app-main");
   if (main) main.scrollTop = 0;
+  document.dispatchEvent(new CustomEvent("kryvex:view", { detail: name }));
 }
 
 function setPill(el, status, label) {
@@ -1088,6 +1090,7 @@ async function boot() {
 
   startEarningClock();
   startEnergyClock();
+  initBoss({ toast, haptic, isLive: () => Boolean(liveSession) });
   window.KRYVEX = {
     version: liveSession ? "live" : "phase-1-preview",
     isBackendConnected,

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Cyber Golem boss">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="62%"><stop offset="0" stop-color="#4b2a8c"/><stop offset="1" stop-color="#130828"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".5" stop-color="#f5c542"/><stop offset="1" stop-color="#b9831a"/></linearGradient>
+    <linearGradient id="stone" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7a52c4"/><stop offset="1" stop-color="#2f1660"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)" stroke="url(#gold)" stroke-width="6"/>
+  <path d="M60 92h136l12 44-20 70H68l-20-70z" fill="url(#stone)" stroke="url(#gold)" stroke-width="4"/>
+  <path d="M84 52h88l24 40H60z" fill="url(#stone)" stroke="url(#gold)" stroke-width="4"/>
+  <rect x="86" y="112" width="30" height="18" rx="4" fill="#ffd54a"/>
+  <rect x="140" y="112" width="30" height="18" rx="4" fill="#ffd54a"/>
+  <path d="M92 160h72v14H92z" fill="#170830" stroke="#f5c542" stroke-width="2"/>
+  <path d="M100 160v14M112 160v14M124 160v14M136 160v14M148 160v14M160 160v14" stroke="#f5c542" stroke-width="2"/>
+  <path d="M70 140l-30 10M186 140l30 10M96 70l-6-14M160 70l6-14" stroke="#f5c542" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="128" cy="72" r="8" fill="#ffd54a"/>
+</svg>

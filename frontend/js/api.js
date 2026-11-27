@@ -133,6 +133,26 @@ export const api = {
   getTransactions() {
     return request("/transactions");
   },
+  baseUrl() {
+    return apiBaseUrl || "";
+  },
+  bossCurrent() {
+    return request("/boss/current");
+  },
+  bossAttack(bossId, idempotencyKey) {
+    // Only an idempotency key is sent: damage, energy and rewards are computed by the server.
+    const path = bossId ? `/boss/${encodeURIComponent(bossId)}/attack` : "/boss/attack";
+    return request(path, { method: "POST", body: { idempotency_key: idempotencyKey } });
+  },
+  bossLeaderboard(bossId) {
+    return request(`/boss/${encodeURIComponent(bossId)}/leaderboard`);
+  },
+  bossHistory() {
+    return request("/boss/history");
+  },
+  claimBossRewards(bossId) {
+    return request(`/boss/${encodeURIComponent(bossId)}/rewards/claim`, { method: "POST", body: {} });
+  },
 };
 
 export async function connectLiveBackend() {

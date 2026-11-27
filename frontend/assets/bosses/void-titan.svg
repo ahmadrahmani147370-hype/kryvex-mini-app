@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Void Titan boss">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#6a33b8"/><stop offset=".6" stop-color="#25104a"/><stop offset="1" stop-color="#0b0418"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".5" stop-color="#f5c542"/><stop offset="1" stop-color="#b9831a"/></linearGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fffbe6"/><stop offset=".5" stop-color="#ffd54a"/><stop offset="1" stop-color="#ff8a00" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path d="M128 8l112 64v112l-112 64L16 184V72z" fill="url(#bg)" stroke="url(#gold)" stroke-width="6"/>
+  <path d="M128 40l60 34v60l-60 72-60-72V74z" fill="#1a0a36" stroke="url(#gold)" stroke-width="4"/>
+  <path d="M68 74l-26-22M188 74l26-22M68 134l-30 14M188 134l30 14" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="128" cy="112" r="30" fill="url(#core)"/>
+  <circle cx="128" cy="112" r="10" fill="#fff6cc"/>
+  <path d="M100 92l18 8M156 92l-18 8" stroke="#f5c542" stroke-width="4" stroke-linecap="round"/>
+  <path d="M110 160h36l-18 22z" fill="url(#gold)"/>
+</svg>

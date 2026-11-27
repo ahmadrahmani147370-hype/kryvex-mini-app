@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="KRYVEX Warlord boss">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="62%">
+      <stop offset="0" stop-color="#5b2a9e"/>
+      <stop offset=".62" stop-color="#2a0f52"/>
+      <stop offset="1" stop-color="#120624"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff1b8"/>
+      <stop offset=".45" stop-color="#f5c542"/>
+      <stop offset="1" stop-color="#b9831a"/>
+    </linearGradient>
+    <linearGradient id="armor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8f5be0"/>
+      <stop offset="1" stop-color="#3b1676"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fffbe6"/>
+      <stop offset=".45" stop-color="#ffd54a"/>
+      <stop offset="1" stop-color="#ff8a00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M128 6 234 67v122L128 250 22 189V67z" fill="url(#bg)" stroke="url(#gold)" stroke-width="6"/>
+  <path d="M128 22 220 75v106l-92 53-92-53V75z" fill="none" stroke="#f5c542" stroke-opacity=".35" stroke-width="2"/>
+  <!-- horns -->
+  <path d="M74 100C52 82 46 54 58 30c6 26 22 42 42 50z" fill="url(#gold)"/>
+  <path d="M182 100c22-18 28-46 16-70-6 26-22 42-42 50z" fill="url(#gold)"/>
+  <!-- helmet / head -->
+  <path d="M128 58c38 0 62 26 62 62 0 22-8 40-22 54l-10 30H98l-10-30c-14-14-22-32-22-54 0-36 24-62 62-62z" fill="url(#armor)" stroke="url(#gold)" stroke-width="4"/>
+  <!-- crown crest -->
+  <path d="M96 70l12 14 20-26 20 26 12-14-6 24H102z" fill="url(#gold)"/>
+  <!-- face plate -->
+  <path d="M90 118c10-6 24-8 38-8s28 2 38 8l-6 18c-8 6-20 8-32 8s-24-2-32-8z" fill="#170830" stroke="#f5c542" stroke-width="2.5"/>
+  <circle cx="108" cy="126" r="13" fill="url(#eye)"/>
+  <circle cx="148" cy="126" r="13" fill="url(#eye)"/>
+  <path d="M100 126l14-5-2 9zM156 126l-14-5 2 9z" fill="#fff6cc"/>
+  <!-- jaw -->
+  <path d="M104 160h48l-6 26h-36z" fill="#1d0b3a" stroke="url(#gold)" stroke-width="3"/>
+  <path d="M112 162v12M122 162v14M134 162v14M144 162v12" stroke="#f5c542" stroke-width="3" stroke-linecap="round"/>
+  <!-- K sigil -->
+  <path d="M120 200v26M120 213l14-13M120 213l14 13" stroke="url(#gold)" stroke-width="5" stroke-linecap="round" fill="none"/>
+</svg>

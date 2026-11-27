@@ -178,6 +178,13 @@ What you can do there:
 - **Social verifications** — review YouTube, X, and TikTok submissions. Approve or reject them. Players cannot self-verify those platforms, and they cannot claim points until you approve. The Telegram task can auto-verify from a recorded `/start` or official `getChatMember` check when configured.
 - **Transactions** — browse the ledger and **export a CSV** report.
 - **Audit logs** — read the immutable record of admin actions. Those rows cannot be edited or deleted.
+- **Boss Battle** — run the global multiplayer Boss:
+  - **Create** a Boss: name, description, preset image, total HP, duration in hours, start now or schedule a start time, attack rules (min/max damage, max energy, energy per attack, regen seconds, cooldown) and reward rules (participation, minimum damage, rank #1/#2/#3/#4–10).
+  - Tap **Manage** to edit a Boss, switch its preset image, or upload a PNG/JPEG/WEBP/GIF up to 1 MB. SVG is rejected for safety.
+  - Use **Start** and **Stop**.
+  - Read **Rankings**, **Attacks**, **Rewards** and **Events**.
+  - Tap **Retry rewards** if any reward shows `failed`.
+  - Only one Boss can be active. Rewards are paid automatically, once, when a Boss is defeated. Expired or stopped Bosses pay nothing. Every action is in the audit log.
 
 Official social links already seeded in the database:
 
@@ -185,6 +192,16 @@ Official social links already seeded in the database:
 - X: https://x.com/KRYVEXBOTBOT
 - TikTok: https://www.tiktok.com/@kryvexbot
 - Telegram channel: https://t.me/KRYVEX147
+
+---
+
+### Boss Battle deployment notes
+
+- Nothing to configure. On deploy, `docker-entrypoint.sh` runs `alembic upgrade head`, which applies migration `0005_boss_battle_system`. The migration is additive and does not change existing data.
+- Next, `python -m backend.db.seed` creates the launch Boss "KRYVEX Warlord" (1,000,000 HP, 24 hours). This happens only if no Boss has ever existed. To skip it, add the environment variable `KRYVEX_SEED_FIRST_BOSS=false` in Render before deploying.
+- To check that it is live, open `https://<YOUR-RENDER-URL>/api/v1/boss/current` in Chrome. A `401` response is expected because it needs a Telegram login, and it shows the route exists. Then open the Mini App in Telegram and tap the Boss banner.
+- If the old screen still shows in Telegram, close the Mini App fully and reopen it. Telegram's WebView can cache the previous version briefly.
+- Rollback, only if needed, from a shell with `DATABASE_URL`: `alembic downgrade 0004_energy_tap_system`. This drops only the Boss tables.
 
 ---
 
@@ -255,3 +272,4 @@ When you outgrow the free tier, you can upgrade the Render service to a paid alw
 - [ ] Webhook set with `secret_token` matching `TELEGRAM_WEBHOOK_SECRET`
 - [ ] `/start` in Telegram returns the KRYVEX welcome message
 - [ ] `https://<YOUR-RENDER-URL>/admin` opens on your phone and you can sign in
+- [ ] **Boss Battle** tab in `/admin` shows the launch Boss (or create one), and the Boss banner appears on Home in Telegram

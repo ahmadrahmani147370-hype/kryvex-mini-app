@@ -746,6 +746,52 @@ async function main() {
     await noOverflow(page, "home energy");
     await assertMobileScrollLayout(page, "390x844 home energy");
 
+    // ---------------- Boss Battle screen (Local Preview Mode: honest, no fake data) ----------------
+    {
+      await page.evaluate(() => document.querySelector("[data-testid='nav-home']").click());
+      await page.waitForSelector("[data-testid='view-home']:not([hidden])");
+      const homeBanner = await page.$eval("[data-testid='home-boss-banner']", (el) => ({
+        text: el.textContent.replace(/\s+/g, " ").trim(),
+        img: el.querySelector("img").complete && el.querySelector("img").naturalWidth > 0,
+      }));
+      await assert("Home shows Boss Battle banner with bundled artwork", /Boss Battle/i.test(homeBanner.text) && homeBanner.img, JSON.stringify(homeBanner));
+      await visibleClick(page, "[data-testid='home-boss-banner']");
+      await page.waitForSelector("[data-testid='view-boss']:not([hidden])");
+      await page.waitForFunction(() => {
+        const img = document.querySelector("[data-testid='boss-image']");
+        return img && img.complete && img.naturalWidth > 0;
+      }, { timeout: 5000 });
+      await settle(page);
+      const bossPreview = await page.evaluate(() => ({
+        attackDisabled: document.querySelector("[data-testid='boss-attack']").disabled,
+        hint: document.querySelector("[data-testid='boss-attack-hint']").textContent.trim(),
+        lbRows: document.querySelectorAll("[data-testid='boss-leaderboard'] li").length,
+        lbEmpty: document.querySelector("[data-testid='boss-lb-empty']").textContent.trim(),
+        disclaimer: document.querySelector("[data-testid='boss-disclaimer']").textContent.trim(),
+        navActive: [...document.querySelectorAll(".nav-btn.is-active")].length,
+      }));
+      await assert("Boss screen reachable in 1 tap from Home", true);
+      await assert("preview Boss screen: attack disabled, no fake leaderboard", bossPreview.attackDisabled && bossPreview.lbRows === 0 && /Telegram/.test(bossPreview.hint), JSON.stringify(bossPreview));
+      await assert("Boss reward disclaimer states off-chain points", /off-chain/.test(bossPreview.disclaimer) && /not cryptocurrency/.test(bossPreview.disclaimer), bossPreview.disclaimer);
+      await noOverflow(page, "boss 390x844");
+      await assertMobileScrollLayout(page, "390x844 boss");
+      await page.setViewport({ ...VIEWPORT, width: 360, height: 740 });
+      await settle(page);
+      await noOverflow(page, "boss 360x740");
+      await assertMobileScrollLayout(page, "360x740 boss");
+      await page.setViewport(VIEWPORT);
+      await visibleClick(page, "[data-testid='boss-back']");
+      await page.waitForSelector("[data-testid='view-home']:not([hidden])");
+      await page.click("[data-testid='nav-earn']");
+      await page.waitForSelector("[data-testid='view-earn']:not([hidden])");
+      await visibleClick(page, "[data-testid='earn-boss-banner']");
+      await page.waitForSelector("[data-testid='view-boss']:not([hidden])");
+      await pass("Boss screen reachable in 1 tap from Earn");
+      await page.click("[data-testid='nav-home']");
+      await page.waitForSelector("[data-testid='view-home']:not([hidden])");
+      await assert("preview Boss screen: zero console/page errors", consoleErrors.length === 0 && pageErrors.length === 0, [...consoleErrors, ...pageErrors].join(" || ") || "none");
+    }
+
     // ---------------- Live mode (mocked backend): server-only points & energy ----------------
     {
       const livePage = await browser.newPage();
@@ -772,6 +818,25 @@ async function main() {
       });
       const now = new Date().toISOString();
       const user = { id: 1, telegram_id: 1, username: "mock", first_name: "Mock", last_name: null, referral_code: "KVMOCK", status: "active", created_at: now, last_active_at: now };
+      const boss = { hp: 999_000, energy: 2, myDamage: 0, attacks: 0, attackBodies: [] };
+      const bossView = () => ({
+        boss: { id: 5, name: "Void Titan", description: "Shared raid boss", image_url: "/assets/bosses/void-titan.svg", status: "active",
+          total_hp: 1_000_000, current_hp: boss.hp, hp_percent: boss.hp / 10_000, start_time: now, end_time: now,
+          seconds_remaining: 3600 * 5 + 125, seconds_until_start: 0, total_participants: 3, total_damage: 1_000_000 - boss.hp,
+          total_attacks: boss.attacks, attack_damage_min: 10, attack_damage_max: 25, max_attack_energy: 100, energy_per_attack: 1,
+          energy_regen_seconds: 60, attack_cooldown_seconds: 0, rewards_distributed_at: null },
+        player: { current_energy: boss.energy, max_attack_energy: 100, energy_per_attack: 1, energy_regen_seconds: 60,
+          seconds_to_next_energy: 30, seconds_to_full_energy: 5000, total_damage: boss.myDamage, attack_count: boss.attacks,
+          rank: boss.attacks ? 3 : null, cooldown_remaining_ms: 0, attack_cooldown_seconds: 0, can_attack: boss.energy > 0 },
+        leaderboard: [
+          { rank: 1, user_id: 7, username: null, display_name: "Player #7", total_damage: 600_000, attack_count: 40 },
+          { rank: 2, user_id: 8, username: null, display_name: "Ayesha", total_damage: 400_000 - boss.myDamage, attack_count: 30 },
+          ...(boss.attacks ? [{ rank: 3, user_id: 1, username: "mock", display_name: "@mock", total_damage: boss.myDamage, attack_count: boss.attacks }] : []),
+        ],
+        reward_rules: { participation_reward: 500, min_damage_for_participation: 1, rank_1_reward: 10000, rank_2_reward: 5000, rank_3_reward: 2500, rank_4_to_10_reward: 1000, paid_only_if_defeated: true, disclaimer: "off-chain" },
+        my_rewards: [],
+        server_time: now,
+      });
       const json = (req, status, body) => req.respond({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
       await livePage.setRequestInterception(true);
       livePage.on("request", (req) => {
@@ -805,6 +870,15 @@ async function main() {
         if (route === "/referrals") return json(req, 200, { referral_link: "https://t.me/mock", invited_count: 0, qualified_count: 0, invites: [] });
         if (route.startsWith("/leaderboard")) return json(req, 200, { entries: [], current_user_rank: null });
         if (route === "/profile") return json(req, 200, { task_history: [] });
+        if (route === "/boss/current") return json(req, 200, bossView());
+        if (route.startsWith("/boss/") && route.endsWith("/attack") && req.method() === "POST") {
+          const body = JSON.parse(req.postData() || "{}");
+          boss.attackBodies.push(body);
+          if (boss.energy < 1) return json(req, 429, { detail: { code: "attack_energy_depleted", message: "Attack energy depleted.", current_energy: 0, seconds_to_next_energy: 42 } });
+          // Server-chosen damage (77) proves the UI never computes damage locally.
+          boss.hp -= 77; boss.energy -= 1; boss.myDamage += 77; boss.attacks += 1;
+          return json(req, 200, { ...bossView(), attack: { id: boss.attacks, idempotent: false, damage_dealt: 77, boss_hp_before: boss.hp + 77, boss_hp_after: boss.hp, energy_spent: 1, is_killing_blow: false, created_at: now } });
+        }
         return json(req, 404, { detail: "not mocked" });
       });
       await livePage.goto(url, { waitUntil: "load", timeout: 30000 });
@@ -827,6 +901,58 @@ async function main() {
       await assert("live: only taps with energy were sent/accepted (3)", server.tapsAccepted === 3, `accepted=${server.tapsAccepted} requests=${server.tapRequests}`);
       await assert("live depleted state disables mascot with countdown", live.disabled === true && !live.hidden && /next energy in/.test(live.msg), `${live.disabled} ${live.msg}`);
       await assert("live mode: zero console/page errors", liveErrors.length === 0, liveErrors.join(" || ") || "none");
+
+      // Live Boss Battle (mocked server): banner, screen, server-side damage only.
+      await livePage.waitForFunction(() => /Void Titan/.test(document.querySelector("[data-testid='home-boss-banner']").textContent), { timeout: 5000 });
+      const liveBanner = await livePage.$eval("[data-testid='home-boss-banner']", (el) => el.textContent.replace(/\s+/g, " ").trim());
+      await assert("live Home banner shows Boss name, Active status and HP", /Active/.test(liveBanner) && /999,000 HP left/.test(liveBanner), liveBanner);
+      await livePage.$eval("[data-testid='home-boss-banner']", (el) => el.click());
+      await livePage.waitForSelector("[data-testid='view-boss']:not([hidden])");
+      await livePage.waitForFunction(() => document.querySelector("[data-testid='boss-hp-text']").textContent.trim() === "999,000 / 1,000,000", { timeout: 5000 });
+      const bossLive = await livePage.evaluate(() => ({
+        name: document.querySelector("[data-testid='boss-name']").textContent.trim(),
+        status: document.querySelector("[data-testid='boss-status']").textContent.trim(),
+        timer: document.querySelector("[data-testid='boss-timer']").textContent.trim(),
+        energy: document.querySelector("[data-testid='boss-energy-value']").textContent.trim(),
+        lb: [...document.querySelectorAll("[data-testid='boss-leaderboard'] .boss-lb-name")].map((el) => el.textContent.trim()),
+        rules: document.querySelector("[data-testid='boss-reward-rules']").textContent.replace(/\s+/g, " "),
+        img: document.querySelector("[data-testid='boss-image']").getAttribute("src"),
+        disabled: document.querySelector("[data-testid='boss-attack']").disabled,
+      }));
+      await assert("live Boss screen shows name, Active badge, countdown and energy", bossLive.name === "Void Titan" && bossLive.status === "Active" && /^0?5:0[12]:\d\d$/.test(bossLive.timer) && bossLive.energy === "2 / 100" && !bossLive.disabled, JSON.stringify(bossLive));
+      await assert("live Boss leaderboard renders DB names safely (no username -> fallback)", bossLive.lb[0] === "Player #7" && bossLive.lb[1] === "Ayesha" && !bossLive.lb.some((n) => /null|undefined|None/.test(n)), bossLive.lb.join(" | "));
+      await assert("live reward rules show participation + rank bonuses", /500 pts/.test(bossLive.rules) && /10,000 pts/.test(bossLive.rules) && /Ranks #4–10/.test(bossLive.rules), bossLive.rules);
+      await assert("live Boss artwork uses the server-selected preset", bossLive.img === "assets/bosses/void-titan.svg", bossLive.img);
+      await livePage.$eval("[data-testid='boss-attack']", (el) => el.click());
+      await livePage.waitForFunction(() => document.querySelector("[data-testid='boss-hp-text']").textContent.trim() === "998,923 / 1,000,000", { timeout: 5000 });
+      const afterAttack = await livePage.evaluate(() => ({
+        popups: [...document.querySelectorAll(".boss-dmg")].map((el) => el.textContent),
+        energy: document.querySelector("[data-testid='boss-energy-value']").textContent.trim(),
+        myDamage: document.querySelector("[data-testid='boss-my-damage']").textContent.trim(),
+        rank: document.querySelector("[data-testid='boss-my-rank']").textContent.trim(),
+        me: document.querySelector(".boss-lb-row.is-me .boss-lb-name")?.textContent.trim(),
+      }));
+      await assert("live attack: HP/energy/damage come only from the server response (-77)", afterAttack.popups.includes("-77") && afterAttack.energy === "1 / 100" && afterAttack.myDamage === "77" && afterAttack.rank === "#3" && /@mock/.test(afterAttack.me || ""), JSON.stringify(afterAttack));
+      const sent = boss.attackBodies[0] || {};
+      await assert("live attack request sends only an idempotency key (no damage/energy/user id)", Object.keys(sent).join(",") === "idempotency_key" && /^atk_/.test(sent.idempotency_key), JSON.stringify(sent));
+      await livePage.$eval("[data-testid='boss-attack']", (el) => el.click());
+      await livePage.waitForFunction(() => document.querySelector("[data-testid='boss-energy-value']").textContent.trim() === "0 / 100", { timeout: 5000 });
+      await settle(livePage, 300);
+      const depletedBoss = await livePage.evaluate(() => ({
+        disabled: document.querySelector("[data-testid='boss-attack']").disabled,
+        hint: document.querySelector("[data-testid='boss-attack-hint']").textContent.trim(),
+      }));
+      await assert("live Boss energy depleted state disables ATTACK with recharge countdown", depletedBoss.disabled && /depleted — recharging, next attack in \d+s/.test(depletedBoss.hint), JSON.stringify(depletedBoss));
+      await assert("live: distinct idempotency key per attack", new Set(boss.attackBodies.map((b) => b.idempotency_key)).size === boss.attackBodies.length && boss.attackBodies.length === 2, String(boss.attackBodies.length));
+      await noOverflow(livePage, "live boss 390x844");
+      await assertMobileScrollLayout(livePage, "390x844 live boss");
+      await livePage.screenshot({ path: path.join(SHOTS, "09-boss-battle.png"), fullPage: false });
+      await livePage.setViewport({ ...VIEWPORT, width: 360, height: 740 });
+      await settle(livePage);
+      await noOverflow(livePage, "live boss 360x740");
+      await assertMobileScrollLayout(livePage, "360x740 live boss");
+      await livePage.screenshot({ path: path.join(SHOTS, "10-boss-battle-360.png"), fullPage: false });
+      await assert("live Boss Battle: zero console/page errors", liveErrors.length === 0, liveErrors.join(" || ") || "none");
       await livePage.close();
     }
 

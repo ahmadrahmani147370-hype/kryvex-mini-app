@@ -288,6 +288,7 @@
     users: loadUsers,
     game: async () => { await loadSettings(); await loadTasks(); },
     social: loadSocial,
+    boss: loadBosses,
     transactions: loadTransactions,
     audit: loadAudit,
   };
@@ -365,6 +366,242 @@
       }).then(() => { toast("Review saved.", "success"); return loadSocial(); })
         .catch((err) => toast(err.message, "error"));
     }
+  });
+
+  /* ------------------------------ Boss Battle ------------------------------ */
+
+  const BOSS_RULE_FIELDS = [
+    "attack_damage_min", "attack_damage_max", "max_attack_energy", "energy_per_attack",
+    "energy_regen_seconds", "attack_cooldown_seconds", "participation_reward",
+    "min_damage_for_participation", "rank_1_reward", "rank_2_reward", "rank_3_reward", "rank_4_to_10_reward",
+  ];
+  let bossPresets = [];
+  let selectedBossId = null;
+  let bossSubview = "participants";
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function bossImg(url) {
+    if (typeof url === "string" && (/^\/assets\/[a-z0-9\-/]+\.(svg|png|jpe?g|webp)$/i.test(url) || /^\/api\/v1\/boss\/images\/\d+$/.test(url))) {
+      return url.startsWith("/api/") ? `${apiBase()}${url}` : url;
+    }
+    return "/assets/kryvex-boss.svg";
+  }
+
+  function toLocalInput(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function fmtDate(iso) {
+    return iso ? new Date(iso).toLocaleString() : "—";
+  }
+
+  function fillPresetSelect(select, current) {
+    if (!select) return;
+    select.innerHTML = bossPresets.map((p) => `<option value="${esc(p.key)}" ${p.url === current ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  }
+
+  function ruleValues(form) {
+    const body = {};
+    BOSS_RULE_FIELDS.forEach((name) => {
+      if (form[name] && form[name].value !== "") body[name] = Number(form[name].value);
+    });
+    return body;
+  }
+
+  async function loadBosses() {
+    const data = await request("/admin/bosses");
+    bossPresets = data.presets || [];
+    fillPresetSelect(document.querySelector("[data-testid='boss-create-preset']"));
+    fillPresetSelect($("#boss-preset-select"));
+    $("#boss-list").innerHTML = data.items.map((b) => `
+      <article class="list-item boss-item" data-testid="boss-item-${b.id}">
+        <div class="boss-item-head">
+          <img src="${esc(bossImg(b.image_url))}" alt="" width="44" height="44" />
+          <div>
+            <h3>${esc(b.name)} <span class="status boss-status-${esc(b.status)}">${esc(b.status)}</span></h3>
+            <p class="meta">HP ${formatInt(b.current_hp)} / ${formatInt(b.total_hp)} · ${formatInt(b.total_participants)} players · ${formatInt(b.total_damage)} dmg</p>
+            <p class="meta">${fmtDate(b.start_time)} → ${fmtDate(b.end_time)}</p>
+            <p class="meta">Rewards: ${b.reward_status.credited} credited · ${b.reward_status.pending} pending · ${b.reward_status.failed} failed</p>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" data-boss-manage="${b.id}">Manage</button>
+          ${b.status === "upcoming" ? `<button type="button" class="btn btn-primary" data-boss-start="${b.id}">Start</button>` : ""}
+          ${b.status === "active" || b.status === "upcoming" ? `<button type="button" class="btn btn-danger" data-boss-stop="${b.id}">Stop</button>` : ""}
+        </div>
+      </article>
+    `).join("") || "<p class='muted'>No Boss battles yet. Create one below.</p>";
+    if (selectedBossId) await openBoss(selectedBossId);
+  }
+
+  async function openBoss(bossId) {
+    selectedBossId = Number(bossId);
+    const b = await request(`/admin/bosses/${selectedBossId}`);
+    $("#boss-detail-card").hidden = false;
+    $("#boss-detail-name").textContent = `${b.name} (#${b.id})`;
+    $("#boss-detail-img").src = bossImg(b.image_url);
+    $("#boss-detail-stats").innerHTML = `Status <strong>${esc(b.status)}</strong> · HP ${formatInt(b.current_hp)} / ${formatInt(b.total_hp)} (${b.hp_percent}%)<br/>
+      ${formatInt(b.total_participants)} participants · ${formatInt(b.total_attacks)} attacks · ${formatInt(b.total_damage)} damage<br/>
+      Rewards distributed: ${b.rewards_distributed_at ? fmtDate(b.rewards_distributed_at) : "no"}`;
+    fillPresetSelect($("#boss-preset-select"), b.image_url);
+    const form = $("#boss-edit-form");
+    form.name.value = b.name;
+    form.description.value = b.description || "";
+    form.total_hp.value = b.total_hp;
+    form.end_time.value = toLocalInput(b.end_time);
+    BOSS_RULE_FIELDS.forEach((name) => { if (form[name]) form[name].value = b[name]; });
+    const ended = ["defeated", "expired", "stopped"].includes(b.status);
+    [...form.elements].forEach((el) => {
+      if (el.name && !["name", "description"].includes(el.name)) el.disabled = ended;
+    });
+    await loadBossSubview(b);
+  }
+
+  async function loadBossSubview(bossDetail) {
+    if (!selectedBossId) return;
+    $$("[data-boss-view]").forEach((btn) => btn.classList.toggle("is-active", btn.dataset.bossView === bossSubview));
+    const host = $("#boss-subview");
+    if (bossSubview === "participants") {
+      const data = await request(`/admin/bosses/${selectedBossId}/participants`);
+      host.innerHTML = data.items.map((p) => `
+        <article class="list-item"><h3>${p.rank ? `#${p.rank}` : "—"} ${esc(p.display_name)} <span class="status">${formatInt(p.total_damage)} dmg</span></h3>
+        <p class="meta">${formatInt(p.attack_count)} attacks · energy ${p.current_energy} · user ${p.user_id} · last ${fmtDate(p.last_attack_at)}</p></article>`).join("")
+        || "<p class='muted'>No participants yet.</p>";
+    } else if (bossSubview === "attacks") {
+      const data = await request(`/admin/bosses/${selectedBossId}/attacks`);
+      host.innerHTML = data.items.map((a) => `
+        <article class="list-item"><h3>${esc(a.display_name)} <span class="status">-${formatInt(a.damage_dealt)}</span>${a.is_killing_blow ? " ☠️ killing blow" : ""}</h3>
+        <p class="meta">HP ${formatInt(a.boss_hp_before)} → ${formatInt(a.boss_hp_after)} · ${fmtDate(a.created_at)}</p></article>`).join("")
+        || "<p class='muted'>No attacks yet.</p>";
+    } else if (bossSubview === "rewards") {
+      const data = await request(`/admin/bosses/${selectedBossId}/rewards`);
+      const s = data.summary;
+      host.innerHTML = `<p class="meta">Status ${esc(data.status)} · ${s.credited} credited (${formatInt(s.credited_amount)} pts) · ${s.pending} pending · ${s.failed} failed</p>
+        ${data.status === "defeated" ? `<button type="button" class="btn btn-secondary" data-boss-retry="${selectedBossId}" data-testid="boss-retry">Retry pending / failed payouts</button>` : "<p class='muted'>Rewards are only paid when a Boss is defeated.</p>"}
+        ${data.items.map((r) => `<article class="list-item"><h3>${esc(r.display_name)} <span class="status">${formatInt(r.amount)} pts</span></h3>
+          <p class="meta">${r.reward_type === "participation" ? "Participation" : `Rank #${r.rank_position}`} · ${esc(r.status)} · attempts ${r.attempts}${r.transaction_id ? ` · tx ${r.transaction_id}` : ""}${r.error_message ? ` · ${esc(r.error_message)}` : ""}</p></article>`).join("")}`;
+    } else {
+      const detail = bossDetail || await request(`/admin/bosses/${selectedBossId}`);
+      host.innerHTML = (detail.events || []).map((e) => `
+        <article class="list-item"><h3>${esc(e.event_type)} <span class="status">${esc(e.actor_type)}</span></h3>
+        <p class="meta">${fmtDate(e.created_at)} · ${esc(JSON.stringify(e.details)).slice(0, 240)}</p></article>`).join("")
+        || "<p class='muted'>No events.</p>";
+    }
+  }
+
+  async function createBoss(event) {
+    event.preventDefault();
+    const form = event.target;
+    const preset = bossPresets.find((p) => p.key === form.image_preset.value);
+    const body = {
+      name: form.name.value.trim(),
+      description: form.description.value.trim() || null,
+      total_hp: Number(form.total_hp.value),
+      duration_hours: Number(form.duration_hours.value),
+      image_url: preset ? preset.url : undefined,
+      start_now: form.start_mode.value === "now",
+      ...ruleValues(form),
+    };
+    if (!body.start_now) {
+      if (!form.start_time.value) throw new Error("Choose a start time for a scheduled Boss.");
+      body.start_time = new Date(form.start_time.value).toISOString();
+    }
+    const created = await request("/admin/bosses", { method: "POST", body });
+    toast(`Boss "${created.name}" created (${created.status}).`, "success");
+    form.reset();
+    form.querySelector("[data-boss-schedule]").hidden = true;
+    selectedBossId = created.id;
+    await loadBosses();
+  }
+
+  async function saveBoss(event) {
+    event.preventDefault();
+    if (!selectedBossId) return;
+    const form = event.target;
+    const body = { name: form.name.value.trim(), description: form.description.value.trim() || null };
+    if (!form.total_hp.disabled) {
+      body.total_hp = Number(form.total_hp.value);
+      if (form.end_time.value) body.end_time = new Date(form.end_time.value).toISOString();
+      Object.assign(body, ruleValues(form));
+    }
+    await request(`/admin/bosses/${selectedBossId}`, { method: "PATCH", body });
+    toast("Boss updated.", "success");
+    await loadBosses();
+  }
+
+  async function uploadBossImage(file) {
+    if (!file || !selectedBossId) return;
+    if (file.size > 1_000_000) throw new Error("Image must be 1 MB or smaller.");
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not read the image."));
+      reader.readAsDataURL(file);
+    });
+    await request(`/admin/bosses/${selectedBossId}/image`, {
+      method: "POST",
+      body: { data_base64: String(dataUrl), filename: file.name.slice(0, 120) },
+    });
+    toast("Boss image uploaded.", "success");
+    await loadBosses();
+  }
+
+  document.addEventListener("click", (event) => {
+    const manage = event.target.closest("[data-boss-manage]");
+    if (manage) {
+      openBoss(manage.dataset.bossManage)
+        .then(() => $("#boss-detail-card").scrollIntoView({ behavior: "smooth", block: "start" }))
+        .catch((err) => toast(err.message, "error"));
+      return;
+    }
+    const start = event.target.closest("[data-boss-start]");
+    if (start) {
+      request(`/admin/bosses/${start.dataset.bossStart}/start`, { method: "POST", body: {} })
+        .then(() => { toast("Boss battle started.", "success"); return loadBosses(); })
+        .catch((err) => toast(err.message, "error"));
+      return;
+    }
+    const stop = event.target.closest("[data-boss-stop]");
+    if (stop) {
+      if (!window.confirm("Stop this battle? No defeat rewards are paid for a stopped Boss.")) return;
+      request(`/admin/bosses/${stop.dataset.bossStop}/stop`, { method: "POST", body: {} })
+        .then(() => { toast("Boss battle stopped.", "success"); return loadBosses(); })
+        .catch((err) => toast(err.message, "error"));
+      return;
+    }
+    const retry = event.target.closest("[data-boss-retry]");
+    if (retry) {
+      request(`/admin/bosses/${retry.dataset.bossRetry}/rewards/retry`, { method: "POST", body: {} })
+        .then((r) => { toast(`Retry done: ${r.credited_now} credited now, ${r.failed} failed.`, "success"); return loadBosses(); })
+        .catch((err) => toast(err.message, "error"));
+      return;
+    }
+    const view = event.target.closest("[data-boss-view]");
+    if (view) {
+      bossSubview = view.dataset.bossView;
+      loadBossSubview().catch((err) => toast(err.message, "error"));
+    }
+  });
+
+  $("#boss-create-form").addEventListener("submit", (event) => createBoss(event).catch((err) => toast(err.message, "error")));
+  $("#boss-edit-form").addEventListener("submit", (event) => saveBoss(event).catch((err) => toast(err.message, "error")));
+  $("#boss-create-form").start_mode.addEventListener("change", (event) => {
+    event.target.form.querySelector("[data-boss-schedule]").hidden = event.target.value !== "schedule";
+  });
+  $("#boss-preset-apply").addEventListener("click", () => {
+    if (!selectedBossId) return;
+    request(`/admin/bosses/${selectedBossId}/image`, { method: "POST", body: { preset: $("#boss-preset-select").value } })
+      .then(() => { toast("Boss image updated.", "success"); return loadBosses(); })
+      .catch((err) => toast(err.message, "error"));
+  });
+  $("#boss-image-file").addEventListener("change", (event) => {
+    uploadBossImage(event.target.files[0]).catch((err) => toast(err.message, "error")).finally(() => { event.target.value = ""; });
   });
 
   $("#login-form").addEventListener("submit", handleLogin);

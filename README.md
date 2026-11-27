@@ -517,3 +517,98 @@ Phase 14 adds `tests/e2e/test_phase14_e2e.py`, which starts a real local uvicorn
 - Official Telegram **bot** `@username` (the channel `https://t.me/KRYVEX147` is already configured; the bot username is separate and must not be invented)
 - Create the Neon or Supabase database and the Render service using the Android guide
 - After those steps, the live Mini App URL will be `https://<YOUR-RENDER-URL>` and the Admin Dashboard will be `https://<YOUR-RENDER-URL>/admin`
+
+## Global Multiplayer Boss Battle
+
+Every KRYVEX player attacks **one shared Boss HP pool**. Only **one Boss can be active at a time**. PostgreSQL enforces this with the partial unique index `uq_bosses_single_active`. A Boss is in one of these states: `upcoming`, `active`, `defeated`, `expired` or `stopped`.
+
+### Player experience
+
+- A **Boss banner** on Home and at the top of Earn opens the Boss screen in one tap. The screen shows the Boss image, name, description, a live HP bar, a countdown, attack energy, the ATTACK BOSS button, your damage, your rank, the participant count, total damage, the Top 10 damage leaderboard and the reward rules.
+- **The server calculates all damage.** The client sends only an `idempotency_key`. The server rolls damage between the Boss's `min_damage` and `max_damage`, then clamps it to the remaining HP.
+- **Attack energy** is separate from tap energy. Defaults are 100 max, 1 energy per attack, +1 every 60 s and a 2 s cooldown. It regenerates from server timestamps; client timers are display-only.
+- **Rewards are KRYVEX points, paid only if the Boss is defeated.** They are credited exactly once through the immutable ledger. Defaults are 500 for participation (minimum 1 damage) plus rank bonuses: #1 10,000, #2 5,000, #3 2,500, #4–#10 1,000. If the Boss expires or an admin stops it, nobody is paid. KRYVEX points are off-chain in-app points. They are not tokens, cash or a promise of any airdrop.
+- Leaderboard names fall back in this order: `@username`, then first name, then `Player #ID`. Ties are broken by who reached that damage first, then by user id.
+
+### Attack rules (server-side, `POST /api/v1/boss/attack`)
+
+Each attack runs in one transaction. It locks the Boss row with `SELECT … FOR UPDATE`, then the participant row. In that transaction the server:
+
+1. Replays a duplicate `idempotency_key` instead of attacking twice.
+2. Rejects the attack if the Boss is not active (409 `boss_not_active`, `boss_defeated` or `boss_expired`). An overdue Boss is expired first.
+3. Enforces the cooldown (429 `attack_cooldown` with `retry_after_ms`), the energy check (429 `attack_energy_depleted` with `seconds_to_next_energy`) and a burst cap of 120 attempts per minute (429 `attack_rate_limited`, also recorded as a fraud signal).
+4. Writes an append-only `boss_attacks` row. Only one killing blow per Boss is possible (`uq_boss_attacks_single_killing_blow`).
+5. On the killing blow, marks the Boss `defeated` and distributes rewards in the same transaction. Each reward uses its own savepoint and the ledger idempotency key `boss:{boss_id}:reward:{type}:{user_id}`.
+
+If any reward row fails, it is marked `failed` and can be retried safely from the admin panel. A player can also call `POST /boss/{id}/rewards/claim`. A retry can never pay twice.
+
+### Endpoints
+
+| Method & path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/boss/current` | player JWT | Active / next / latest Boss, your energy, rank, damage, Top 10, rewards |
+| `POST /api/v1/boss/attack` · `POST /api/v1/boss/{id}/attack` | player JWT | Server-side attack (`{"idempotency_key": "..."}`) |
+| `GET /api/v1/boss/{id}/leaderboard` | player JWT | Top 10 + your rank |
+| `GET /api/v1/boss/{id}/rewards` | player JWT | Reward rules + your rewards |
+| `POST /api/v1/boss/{id}/rewards/claim` | player JWT | Idempotent retry of your own pending/failed rewards (defeated Bosses only) |
+| `GET /api/v1/boss/history` | player JWT | Past Bosses and your results |
+| `GET /api/v1/boss/images/{image_id}` | public | Uploaded Boss image (raster only, `nosniff`) |
+| `GET/POST /api/v1/admin/bosses` | admin JWT | List / create (start now or schedule) |
+| `GET/PATCH /api/v1/admin/bosses/{id}` | admin JWT | Detail + events / edit (audited diff) |
+| `POST /api/v1/admin/bosses/{id}/start` · `/stop` | admin JWT | Start / stop (audited) |
+| `POST /api/v1/admin/bosses/{id}/image` | admin JWT | Preset or upload (PNG/JPEG/WEBP/GIF ≤ 1 MB; SVG rejected) |
+| `GET /api/v1/admin/bosses/{id}/participants` · `/attacks` · `/rewards` | admin JWT | Rankings, attack history, reward status |
+| `POST /api/v1/admin/bosses/{id}/rewards/retry` | admin JWT | Retry pending/failed rewards (never double-pays) |
+
+Every admin Boss action writes an `admin_audit_logs` row (`boss.create`, `boss.update`, `boss.start`, `boss.stop`, `boss.image`, `boss.rewards_retry`). It also writes a `boss_event_history` row.
+
+### Database (migration `0005_boss_battle_system`)
+
+The migration adds six tables: `bosses`, `boss_participants`, `boss_attacks`, `boss_reward_distributions`, `boss_event_history` and `boss_images`. Uploaded images live in Postgres because Render's filesystem is ephemeral. The migration is additive: it does not touch existing tables or data. `alembic downgrade 0004_energy_tap_system` drops only the Boss tables.
+
+```bash
+alembic upgrade head          # applies 0005 (docker-entrypoint.sh does this on deploy)
+python -m backend.db.seed     # also creates the launch Boss once (see below)
+```
+
+**Launch Boss.** On the first deploy after this migration, the seed creates one real battle called "KRYVEX Warlord" (1,000,000 HP, 24 h, default rules). This only happens if the `bosses` table is empty. It never runs again once any Boss exists. Set `KRYVEX_SEED_FIRST_BOSS=false` to skip it. After it ends, create or schedule the next Boss from **/admin → Boss Battle**.
+
+**Environment variables.** No new required variables. The only addition is the optional `KRYVEX_SEED_FIRST_BOSS` (default `true`).
+
+### Admin: Boss Battle tab
+
+Open `/admin` and go to **Boss Battle**. From there you can:
+
+- Create a Boss: name, description, image preset, HP, duration, start now or schedule, and attack and reward rules.
+- Manage a Boss: edit it (HP can only rise above damage already dealt; rules lock once it ends), switch the preset image or upload a new one, start, stop, and view rankings, attack history, reward status and events.
+- Retry failed rewards.
+
+### Tests
+
+```bash
+source .venv/bin/activate && alembic upgrade head
+python -m pytest -q tests/backend/test_boss_battle.py   # 24 Boss tests (part of the full suite)
+python -m pytest -q                                      # full backend suite
+node tests/frontend/test_phase1_frontend.mjs             # Mini App UI incl. Boss screen at 390×844 and 360×740
+node tests/frontend/test_admin_ui.mjs                    # admin UI incl. Boss Battle tab (needs DATABASE_URL)
+```
+
+The Boss tests cover:
+
+- Concurrent attackers (real threads)
+- Simultaneous final blows (exactly one killing blow)
+- HP reaching exactly 0
+- Attacks after defeat or expiry
+- Cooldown
+- Energy depletion and regeneration
+- Duplicate requests
+- Concurrent reward retries
+- A crash during reward distribution
+- Missing usernames
+- Leaderboard ties
+- Admin edits during a battle
+- Rapid clicks
+- Expiry and the start of a new Boss
+- Auth and admin permissions
+- Image upload validation
+- A migration up → down → up round trip

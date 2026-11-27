@@ -7,11 +7,14 @@ Re-seeding fills NULL account_url values but never overwrites later admin edits.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from backend.db.models import SocialAccount, SystemSetting, Task
+from backend.db.models import Boss, BossEventHistory, SocialAccount, SystemSetting, Task
 from backend.db.session import session_scope
 
 # JSON-backed configuration used by later game phases. Values match the
@@ -280,9 +283,48 @@ def social_accounts_are_unconfigured(session: Session) -> bool:
     return any(row.account_url is None for row in accounts)
 
 
+def seed_first_boss(session: Session) -> Boss | None:
+    """Create the launch Boss once, only if no Boss has ever been created.
+
+    A real, playable battle (1,000,000 HP, 24 hours, default rules and rewards).
+    It never runs again after the first Boss exists, so admin-created Bosses
+    are never touched. Disable with KRYVEX_SEED_FIRST_BOSS=false.
+    """
+    if os.environ.get("KRYVEX_SEED_FIRST_BOSS", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return None
+    if session.execute(select(Boss.id).limit(1)).scalar_one_or_none() is not None:
+        return None
+    now = datetime.now(timezone.utc)
+    boss = Boss(
+        name="KRYVEX Warlord",
+        description="The first global raid boss. Every KRYVEX player attacks the same HP pool — defeat it before the timer ends to share the rewards.",
+        image_url="/assets/kryvex-boss.svg",
+        total_hp=1_000_000,
+        current_hp=1_000_000,
+        status="active",
+        start_time=now,
+        end_time=now + timedelta(hours=24),
+    )
+    session.add(boss)
+    session.flush()
+    session.add(
+        BossEventHistory(
+            boss_id=boss.id,
+            event_type="created",
+            actor_type="system",
+            details_json={"source": "seed_first_boss", "status": "active"},
+        )
+    )
+    session.flush()
+    return boss
+
+
 def main() -> None:
     with session_scope() as session:
         seed_defaults(session)
+        first_boss = seed_first_boss(session)
+        if first_boss is not None:
+            print(f"Seeded launch Boss '{first_boss.name}' (24h, 1,000,000 HP).")
         accounts = session.execute(select(SocialAccount)).scalars().all()
         by_platform = {row.platform: row.account_url for row in accounts}
     print("Seed complete.")

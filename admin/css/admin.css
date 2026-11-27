@@ -210,3 +210,33 @@ textarea { min-height: 88px; resize: vertical; }
   flex: 0 0 auto;
   accent-color: #f5c542;
 }
+
+/* Boss Battle management */
+.boss-fieldset {
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 10px 0;
+  min-width: 0;
+}
+.boss-fieldset legend { padding: 0 6px; color: var(--gold-2); font-size: 12px; font-weight: 700; }
+.boss-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.boss-grid label { min-width: 0; }
+.boss-grid input { width: 100%; min-width: 0; }
+.boss-item-head { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: start; margin-bottom: 8px; }
+.boss-item-head img, .boss-detail-head img { border-radius: 12px; background: rgba(9, 7, 20, 0.6); }
+.boss-item-head h3 { overflow-wrap: anywhere; }
+.boss-detail-head { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: center; margin-bottom: 12px; }
+.boss-image-tools { display: grid; gap: 8px; margin-bottom: 12px; }
+.boss-image-tools label { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); min-width: 0; }
+.boss-image-tools select, .boss-image-tools input { width: 100%; min-width: 0; }
+.boss-subtabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px 0 10px; scrollbar-width: none; }
+.boss-subtabs::-webkit-scrollbar { display: none; }
+.boss-subtabs .nav-tab { flex: 0 0 auto; }
+.boss-status-active { color: var(--success); }
+.boss-status-defeated { color: var(--gold-2); }
+.boss-status-expired, .boss-status-stopped { color: var(--danger); }
+.boss-status-upcoming { color: #a5b4fc; }
+#boss-subview .list-item h3, #boss-subview .meta { overflow-wrap: anywhere; }
+.boss-grid-1 { grid-template-columns: minmax(0, 1fr); }
+input[type='datetime-local'] { min-width: 0; max-width: 100%; }

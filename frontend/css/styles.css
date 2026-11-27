@@ -1393,3 +1393,508 @@ body.drawer-open {
 .mascot-tap.is-depleted .mascot-img {
   filter: grayscale(0.55) brightness(0.7);
 }
+
+/* -------------------------- Boss Battle -------------------------- */
+
+.boss-banner {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(245, 184, 0, 0.55);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(124, 58, 237, 0.55), transparent 60%),
+    linear-gradient(135deg, rgba(43, 17, 87, 0.96), rgba(20, 10, 36, 0.98));
+  box-shadow: var(--shadow-card), 0 0 22px rgba(124, 58, 237, 0.35);
+  color: var(--text);
+  text-align: left;
+  scroll-margin-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px);
+  touch-action: manipulation;
+  transition: transform 120ms ease;
+}
+
+.boss-banner:active {
+  transform: scale(0.985);
+}
+
+.boss-banner-img {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  filter: drop-shadow(0 0 10px rgba(245, 184, 0, 0.45));
+}
+
+.boss-banner-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.boss-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-2);
+}
+
+.boss-banner-status {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #1a1000;
+  background: var(--gold-2);
+}
+
+.boss-banner[data-status="active"] .boss-banner-status {
+  color: #06281c;
+  background: var(--success);
+  animation: boss-live 1.6s ease-in-out infinite;
+}
+
+@keyframes boss-live {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(52, 211, 153, 0); }
+}
+
+.boss-banner-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-banner-hp {
+  display: block;
+  height: 7px;
+}
+
+.boss-banner-hp .progress-fill {
+  display: block;
+}
+
+.boss-banner-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-banner-cta {
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1a1000;
+  background: linear-gradient(180deg, var(--gold-2), var(--gold));
+  box-shadow: var(--shadow-gold);
+  white-space: nowrap;
+}
+
+.boss-hp-fill {
+  background: linear-gradient(90deg, #9f1239, var(--danger) 35%, #f97316 70%, var(--gold-2));
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+  transition: width 260ms ease;
+}
+
+.boss-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.boss-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  border: var(--hairline-purple);
+  background: rgba(91, 33, 182, 0.25);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.boss-kicker {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-hero {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  background:
+    radial-gradient(90% 70% at 50% 25%, rgba(124, 58, 237, 0.45), transparent 70%),
+    linear-gradient(180deg, rgba(27, 15, 51, 0.96), rgba(20, 10, 36, 0.98));
+}
+
+.boss-art-wrap {
+  position: relative;
+  width: min(62vw, 220px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.boss-aura {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 184, 0, 0.35), rgba(124, 58, 237, 0.2) 55%, transparent 72%);
+  animation: boss-aura 2.6s ease-in-out infinite;
+}
+
+@keyframes boss-aura {
+  0%, 100% { transform: scale(0.94); opacity: 0.75; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+
+.boss-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 18px rgba(245, 184, 0, 0.3));
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.boss-art.is-hit {
+  animation: boss-shake 260ms ease;
+}
+
+.boss-art.is-defeated {
+  filter: grayscale(0.85) brightness(0.6);
+}
+
+@keyframes boss-shake {
+  0% { transform: translate(0, 0) scale(1); filter: brightness(1.8) drop-shadow(0 0 18px rgba(244, 63, 94, 0.8)); }
+  25% { transform: translate(-6px, 2px) scale(0.98); }
+  50% { transform: translate(5px, -2px) scale(0.99); }
+  75% { transform: translate(-3px, 1px); }
+  100% { transform: none; }
+}
+
+.boss-dmg-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+
+.boss-dmg {
+  position: absolute;
+  top: 30%;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 900;
+  color: #ff5c7a;
+  text-shadow: 0 0 10px rgba(244, 63, 94, 0.9), 0 2px 0 #2a0a14;
+  animation: boss-dmg-float 850ms ease-out forwards;
+  white-space: nowrap;
+}
+
+.boss-dmg.is-crit {
+  font-size: 30px;
+  color: var(--gold-2);
+  text-shadow: 0 0 14px rgba(245, 184, 0, 0.9), 0 2px 0 #2a1a00;
+}
+
+@keyframes boss-dmg-float {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+  20% { transform: translate(-50%, -12px) scale(1.2); }
+  100% { opacity: 0; transform: translate(-50%, -80px) scale(1); }
+}
+
+.boss-name {
+  font-family: var(--font-display);
+  font-size: 20px !important;
+  letter-spacing: 0.08em !important;
+  color: var(--white) !important;
+  margin: 0 !important;
+  overflow-wrap: anywhere;
+}
+
+.boss-desc {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.boss-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: var(--hairline);
+  background: rgba(9, 7, 20, 0.6);
+}
+
+.boss-timer-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.boss-timer-value {
+  font-family: var(--font-numbers);
+  font-size: 16px;
+  color: var(--gold-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-hp {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+}
+
+.boss-hp-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.boss-hp-head strong {
+  color: var(--white);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-hp-pct {
+  color: var(--gold-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-hp-bar {
+  height: 16px;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+
+.boss-hp-bar.is-hit {
+  animation: boss-bar-flash 280ms ease;
+}
+
+@keyframes boss-bar-flash {
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.9); filter: brightness(1.8); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: none; }
+}
+
+.boss-attack-card {
+  display: grid;
+  gap: 8px;
+}
+
+.boss-attack-card.is-low .energy-fill {
+  background: linear-gradient(90deg, #7f1d1d, var(--danger) 60%, var(--warning));
+}
+
+.boss-attack-btn {
+  min-height: 56px;
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  touch-action: manipulation;
+  background: linear-gradient(180deg, #ffe27a, var(--gold) 55%, #d48a00);
+  box-shadow: 0 10px 26px rgba(245, 184, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.boss-attack-btn:disabled {
+  filter: grayscale(0.6) brightness(0.7);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.boss-attack-btn.is-cooling {
+  background: linear-gradient(180deg, #a78bfa, var(--royal-2));
+  color: var(--white);
+}
+
+.boss-attack-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.boss-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.boss-stats .metric-value {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-lb {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.boss-lb-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(9, 7, 20, 0.5);
+  border: 1px solid rgba(124, 58, 237, 0.25);
+}
+
+.boss-lb-row.is-me {
+  border-color: rgba(245, 184, 0, 0.7);
+  background: rgba(245, 184, 0, 0.08);
+}
+
+.boss-lb-rank {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--text);
+  background: rgba(124, 58, 237, 0.35);
+}
+
+.boss-lb-row.top-1 .boss-lb-rank { color: #1a1000; background: linear-gradient(180deg, var(--gold-2), var(--gold)); }
+.boss-lb-row.top-2 .boss-lb-rank { color: #111; background: linear-gradient(180deg, #f1f5f9, #94a3b8); }
+.boss-lb-row.top-3 .boss-lb-rank { color: #1a0d00; background: linear-gradient(180deg, #fdba74, #c2410c); }
+
+.boss-lb-name {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-lb-name em {
+  color: var(--gold-2);
+  font-style: normal;
+  font-size: 11px;
+}
+
+.boss-lb-dmg {
+  display: grid;
+  justify-items: end;
+  font-weight: 900;
+  color: var(--gold-2);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.boss-lb-dmg small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.boss-reward-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.boss-reward-list li,
+.boss-my-rewards li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.boss-reward-list li strong,
+.boss-my-rewards li strong {
+  color: var(--gold-2);
+  white-space: nowrap;
+}
+
+.boss-my-rewards {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.07);
+}
+
+.boss-my-rewards h3 {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--success);
+  margin-bottom: 6px;
+}
+
+.boss-my-rewards ul {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.boss-rewards-card .disclaimer {
+  margin-top: 12px;
+}
+
+@media (max-width: 360px) {
+  .boss-banner { grid-template-columns: 48px minmax(0, 1fr) auto; gap: 10px; padding: 10px; }
+  .boss-banner-img { width: 48px; height: 48px; }
+  .boss-banner-cta { padding: 7px 8px; }
+  .boss-stats .metric-value { font-size: 15px; }
+}
