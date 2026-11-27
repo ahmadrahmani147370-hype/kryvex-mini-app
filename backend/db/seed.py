@@ -28,24 +28,46 @@ DEFAULT_SYSTEM_SETTINGS: list[dict] = [
     },
     {
         "key": "tap_cooldown_ms",
-        "value": 200,
+        "value": 0,
         "description": (
             "Minimum interval between valid taps, in milliseconds. "
-            "Default is 200 ms (0.2 seconds) so regular tapping is not delayed."
+            "Default is 0 (no cooldown); tapping is limited by energy. "
+            "Admins may set a positive value to enforce a cooldown."
         ),
     },
     {
         "key": "max_taps_per_minute",
-        "value": 300,
+        "value": 1000,
         "description": (
             "Maximum valid taps accepted in any rolling 60-second window. "
-            "Default is 300 so a steady 0.2-second pace is never rate-limited."
+            "Default is 1000 so rapid tapping through the full energy pool is "
+            "never falsely rate-limited while scripted spam is still capped."
         ),
     },
     {
         "key": "tap_reward_points",
         "value": 1,
         "description": "Points awarded for each valid tap.",
+    },
+    {
+        "key": "max_energy",
+        "value": 1000,
+        "description": "Maximum tap energy a user can hold.",
+    },
+    {
+        "key": "energy_per_tap",
+        "value": 1,
+        "description": "Energy consumed by each valid tap.",
+    },
+    {
+        "key": "energy_regen_seconds",
+        "value": 3,
+        "description": "Seconds needed to regenerate 1 energy (server timestamps only).",
+    },
+    {
+        "key": "tapping_enabled",
+        "value": True,
+        "description": "Global switch: when false, taps are rejected.",
     },
     {
         "key": "hourly_earning_rate",

@@ -10,7 +10,7 @@ KRYVEX is a Telegram Mini App tap-to-earn game. This repository is being built i
 - Phase 2 — GitHub repository and initial push: **complete**
 - Phase 3 — PostgreSQL database schema, Alembic migrations, and real database tests: **complete**
 - Phase 4 — FastAPI backend and Telegram Mini App authentication: **complete**
-- Phase 5 — Tap-to-Earn (unlimited 0.2s pace): **complete**
+- Phase 5 — Tap-to-Earn (energy-based, unlimited daily, no default cooldown): **complete**
 - Phase 6 — Automatic hourly earning: **complete**
 - Phase 7 — Daily check-in and tasks: **complete**
 - Phase 8 — Social media tasks and official account URLs: **complete**
@@ -36,7 +36,7 @@ Palette: dark purple (`#140A24`, `#1B0F33`), royal purple (`#5B21B6`, `#7C3AED`)
 
 A complete mobile-first frontend with all main game screens:
 
-- **Home** — mascot tap-to-earn, balance, earning status, daily check-in (500 pts), task shortcuts. The Phase 1 preview still shows a local daily tap counter; Phase 4 public config now uses **unlimited taps at a 0.2-second pace** (200 ms cooldown, max 300 taps/minute).
+- **Home** — mascot tap-to-earn, balance, earning status, daily check-in (500 pts), task shortcuts. The Phase 1 preview still shows a local daily tap counter; Public config now uses the **energy-based tap system**: 1 point and 1 energy per tap, 1,000 max energy, +1 energy every 3 seconds, unlimited daily taps, no default cooldown (`tap_cooldown_ms = 0`, max 1,000 taps/minute).
 - **Earn** — tap rules and automatic hourly earning (100 pts/hour, 8-hour cap)
 - **Tasks** — daily missions (500–2,000 pt range) and official social task cards for YouTube, X, TikTok, and Telegram (`KRYVEX Bot`)
 - **Friends** — referral UI (link activates once the Telegram bot username is configured in Phase 12)
@@ -189,14 +189,20 @@ The backend never trusts a client-supplied `telegram_id` or `initDataUnsafe`. On
 - CORS allow-list from `CORS_ORIGINS` and security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`)
 - Required secrets (`TELEGRAM_BOT_TOKEN`, `JWT_SECRET_KEY`) are read from the environment and are never hardcoded
 
-### Unlimited 0.2-second tap rule
+### Energy-based tap rule
 
-The published gameplay rule is now **unlimited daily taps at a 0.2-second pace**, stored in `system_settings`:
+The published gameplay rule is **unlimited daily taps limited by energy**, stored in `system_settings` (all admin-configurable):
 
-- `daily_tap_limit`: `null` (unlimited)
-- `tap_cooldown_ms`: `200`
-- `max_taps_per_minute`: `300`
-- `tap_reward_points`: `1`
+- `tap_reward_points` (points per tap, API name `points_per_tap` / `tap_reward`): `1`
+- `daily_tap_limit`: `null` (unlimited, no daily reset)
+- `tap_cooldown_ms`: `0` (no cooldown; a positive value is enforced server-side)
+- `max_taps_per_minute`: `1000`
+- `max_energy`: `1000`
+- `energy_per_tap`: `1`
+- `energy_regen_seconds`: `3` (+1 energy every 3 seconds)
+- `tapping_enabled`: `true`
+
+Per-user state lives on `users` (`current_energy`, `max_energy`, `last_energy_update`, `last_valid_tap`, `total_valid_taps`, `total_tap_points`; Alembic `0004_energy_tap_system`). Regeneration is computed only from server UTC timestamps (`backend/services/energy.py`): whole units only, the fractional remainder is kept, and no time is banked once energy is full, so energy keeps regenerating while the Mini App is closed and device clocks have no effect.
 
 These values are exposed by `GET /api/v1/config/public` and enforced by the Phase 5 tap endpoints.
 
@@ -240,18 +246,20 @@ Phases 5–8 add the live gameplay endpoints. All of them require a Bearer JWT f
 
 ### Phase 5 — Tap-to-Earn and transaction history
 
-Unlimited daily taps at a 0.2-second pace (the 1,000-tap cap is gone unless an admin later sets a positive `daily_tap_limit`).
+Unlimited daily taps limited by energy (no daily cap unless an admin sets a positive `daily_tap_limit`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/v1/taps/status` | Current points, total taps, taps today, daily limit (`null` when unlimited), cooldown, max taps/min, next allowed tap, remaining cooldown |
-| `POST` | `/api/v1/taps` | Submit `{"tap_count": 1, "client_batch_id": "..."}`. Rewards 1 point per valid tap |
+| `GET` | `/api/v1/taps/status` | Current points, total taps, taps today, daily limit (`null` when unlimited), cooldown, max taps/min, remaining cooldown, plus energy (`current_energy`, `max_energy`, `energy_per_tap`, `energy_regen_seconds`, `seconds_to_next_energy`, `tapping_enabled`, `total_valid_taps`, `total_tap_points`) |
+| `POST` | `/api/v1/taps` | Submit `{"tap_count": 1..10, "client_batch_id": "..."}`. Each valid tap uses 1 energy and rewards 1 point; returns the new energy state |
 | `GET` | `/api/v1/transactions` | Paginated immutable ledger (`limit`, `offset`, optional `tx_type`), newest first |
 
 Server rules:
 
-- Bursts faster than `tap_cooldown_ms` (default 200 ms) return `429` with `Retry-After`
-- Exceeding `max_taps_per_minute` (default 300) returns `429` with `Retry-After`
+- Every tap is processed under a `SELECT ... FOR UPDATE` lock on the user row, so simultaneous requests can never create extra rewards or negative energy
+- No energy left returns `429` with `{"detail": {"code": "energy_depleted", "current_energy", "max_energy", "seconds_to_next_energy", ...}}`; `tapping_enabled = false` returns `403` with code `tapping_disabled`
+- If an admin sets `tap_cooldown_ms > 0`, faster bursts return `429` with `Retry-After` (default `0` = no cooldown)
+- Exceeding `max_taps_per_minute` (default 1000) returns `429` with `Retry-After`
 - Duplicate `client_batch_id` values are idempotent (`tap:{user_id}:{client_batch_id}`) and never double-credit
 - Repeated cooldown or rate-limit violations raise `fraud_scores.score` and, at 50 or higher, set `requires_manual_review = true`. Users are **never** auto-banned on this evidence
 
@@ -460,7 +468,7 @@ Phase 9 (Referral system) is the next milestone after Phases 5–8.
 
 ### Live frontend wiring
 
-The Mini App auto-detects the live backend when it is served from the same origin or when `window.KRYVEX_API_BASE_URL` / `?api=` is set, and only enters live mode when Telegram `initData` is present. The Home screen shows **Unlimited · 0.2s Pace** when `daily_tap_limit` is null. Official social buttons open:
+The Mini App auto-detects the live backend when it is served from the same origin or when `window.KRYVEX_API_BASE_URL` / `?api=` is set, and only enters live mode when Telegram `initData` is present. The Home screen shows **ENERGY X / 1,000** with a progress bar, a `+1 energy / 3s` regeneration countdown, and an Energy Depleted state; points and energy shown in live mode come only from backend responses. Official social buttons open:
 
 - YouTube: https://youtube.com/@kryvexbot
 - X: https://x.com/KRYVEXBOTBOT

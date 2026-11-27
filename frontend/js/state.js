@@ -12,6 +12,7 @@ import {
   SOCIAL_STATUS,
   TX_TYPE,
 } from "./config.js";
+import { regenerateStored } from "./energy.js";
 
 function todayLocal(date = new Date()) {
   const y = date.getFullYear();
@@ -47,7 +48,15 @@ function emptyState() {
     },
     socialStatuses: defaultSocialStatuses(),
     transactions: [],
+    energy: { current: CONFIG.MAX_ENERGY, lastUpdate: Date.now() },
   };
+}
+
+function previewEnergy(stored, nowMs = Date.now()) {
+  const base = stored && Number.isFinite(stored.current)
+    ? stored
+    : { current: CONFIG.MAX_ENERGY, lastUpdate: nowMs };
+  return regenerateStored(base, nowMs, CONFIG.MAX_ENERGY, CONFIG.ENERGY_REGEN_SECONDS);
 }
 
 function freezeTx(tx) {
@@ -158,6 +167,10 @@ export function derive(state) {
   const dailyLimit = CONFIG.DAILY_TAP_LIMIT;
   const remainingTaps = dailyLimit == null ? null : Math.max(0, dailyLimit - tapsToday);
   const checkinClaimedToday = checkinDates.includes(today);
+  const nowMs = Date.now();
+  const energyNow = previewEnergy(state.energy, nowMs);
+  const regenMs = CONFIG.ENERGY_REGEN_SECONDS * 1000;
+  const energyFull = energyNow.current >= CONFIG.MAX_ENERGY;
 
   return {
     mode: "local-preview",
@@ -166,6 +179,15 @@ export function derive(state) {
     totalTaps,
     tapsToday,
     remainingTaps,
+    energy: {
+      current: energyNow.current,
+      max: CONFIG.MAX_ENERGY,
+      perTap: CONFIG.ENERGY_PER_TAP,
+      regenSeconds: CONFIG.ENERGY_REGEN_SECONDS,
+      secondsToNext: energyFull ? 0 : Math.max(0, (regenMs - (nowMs - energyNow.lastUpdate)) / 1000),
+      tappingEnabled: CONFIG.TAPPING_ENABLED,
+      observedAt: nowMs,
+    },
     checkinClaimedToday,
     checkinStreak: computeStreak(checkinDates),
     checkinHistory,
@@ -272,6 +294,21 @@ export const store = {
     if (snapshot.remainingTaps !== null && snapshot.remainingTaps <= 0) {
       return { ok: false, reason: "limit", snapshot };
     }
+    const nowMs = Date.now();
+    const energyNow = previewEnergy(state.energy, nowMs);
+    if (energyNow.current < CONFIG.ENERGY_PER_TAP) {
+      state = { ...state, energy: energyNow };
+      persist(state);
+      return { ok: false, reason: "energy", snapshot: derive(state) };
+    }
+    // Was full: regeneration starts now (no banked time beyond the cap).
+    state = {
+      ...state,
+      energy: {
+        current: energyNow.current - CONFIG.ENERGY_PER_TAP,
+        lastUpdate: energyNow.lastUpdate,
+      },
+    };
     this.appendTransaction({
       type: TX_TYPE.TAP,
       amount: CONFIG.TAP_REWARD,

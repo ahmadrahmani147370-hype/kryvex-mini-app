@@ -37,6 +37,10 @@ class User(Base):
             "status IN ('active', 'suspended', 'banned')",
             name="status",
         ),
+        CheckConstraint("current_energy >= 0", name="current_energy_non_negative"),
+        CheckConstraint("max_energy > 0", name="max_energy_positive"),
+        CheckConstraint("total_valid_taps >= 0", name="total_valid_taps_non_negative"),
+        CheckConstraint("total_tap_points >= 0", name="total_tap_points_non_negative"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -62,6 +66,26 @@ class User(Base):
     )
     last_active_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Energy-based tap-to-earn state. Regeneration is computed from server
+    # timestamps only (see backend/services/energy.py).
+    current_energy: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1000, server_default=text("1000")
+    )
+    max_energy: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1000, server_default=text("1000")
+    )
+    last_energy_update: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    last_valid_tap: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    total_valid_taps: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    total_tap_points: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
     )
 
     referred_by: Mapped[User | None] = relationship(

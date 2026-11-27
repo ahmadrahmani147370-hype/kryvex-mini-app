@@ -15,8 +15,13 @@ export const CONFIG = {
   API_BASE_URL: null,
   TAP_REWARD: 1,
   DAILY_TAP_LIMIT: null,
-  TAP_COOLDOWN_MS: 200,
-  MAX_TAPS_PER_MINUTE: 300,
+  TAP_COOLDOWN_MS: 0,
+  MAX_TAPS_PER_MINUTE: 1000,
+  /** Energy-based tapping (backend-configurable; these are the published defaults). */
+  MAX_ENERGY: 1000,
+  ENERGY_PER_TAP: 1,
+  ENERGY_REGEN_SECONDS: 3,
+  TAPPING_ENABLED: true,
   HOURLY_EARN_RATE: 100,
   MAX_EARN_HOURS: 8,
   DAILY_CHECKIN_REWARD: 500,
@@ -24,8 +29,8 @@ export const CONFIG = {
   PROPOSED_TOTAL_SUPPLY: "1,000,000,000 KRYVEX",
   PREVIEW_LABEL: "Phase 1 Preview — Backend connects in Phase 4",
   STORAGE_KEY: "kryvex.phase1.preview.v1",
-  /** Soft client-side animation throttle (ms). Server cooldown is TAP_COOLDOWN_MS. */
-  TAP_MIN_INTERVAL_MS: 80,
+  /** No client-side tap lock: taps are limited by energy (and any admin cooldown). */
+  TAP_MIN_INTERVAL_MS: 0,
 };
 
 export function getExplicitApiBaseUrl() {

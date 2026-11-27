@@ -329,7 +329,8 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     referral_code = player_a["user"]["referral_code"]
     assert referral_code
 
-    # Unlimited 0.2s-pace tap: first tap is accepted, a fast burst returns 429.
+    # Energy-based taps with no default cooldown: rapid taps are accepted and
+    # each consumes exactly 1 energy.
     first_tap = http.post(
         "/api/v1/taps",
         headers=headers_a,
@@ -345,8 +346,10 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
         headers=headers_a,
         json={"tap_count": 1, "client_batch_id": _batch()},
     )
-    assert burst.status_code == 429, burst.text
-    assert "cooldown" in burst.json()["detail"].lower()
+    assert burst.status_code == 200, burst.text
+    assert burst.json()["current_points"] == 2
+    assert burst.json()["current_energy"] == 998
+    assert burst.json()["max_energy"] == 1000
 
     # Automatic hourly earning session starts and stays active.
     earning = http.post("/api/v1/earning/start", headers=headers_a)
@@ -363,7 +366,7 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     checkin = http.post("/api/v1/checkin", headers=headers_a)
     assert checkin.status_code == 200, checkin.text
     assert checkin.json()["points_awarded"] == 500
-    assert checkin.json()["current_points"] == 501
+    assert checkin.json()["current_points"] == 502
     duplicate_checkin = http.post("/api/v1/checkin", headers=headers_a)
     assert duplicate_checkin.status_code == 409, duplicate_checkin.text
 
@@ -374,7 +377,7 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     claimed_task = http.post(f"/api/v1/tasks/{login_task['id']}/claim", headers=headers_a)
     assert claimed_task.status_code == 200, claimed_task.text
     assert claimed_task.json()["points_awarded"] == 500
-    assert claimed_task.json()["current_points"] == 1001
+    assert claimed_task.json()["current_points"] == 1002
 
     # YouTube social task stays pending and never self-verifies.
     youtube = http.post(
@@ -386,7 +389,7 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     assert youtube.json()["status"] == "pending_verification"
     assert youtube.json()["claimed"] is False
     assert youtube.json()["verified_at"] is None
-    assert youtube.json()["current_points"] == 1001
+    assert youtube.json()["current_points"] == 1002
     unverified = http.post("/api/v1/social-tasks/youtube/claim", headers=headers_a)
     assert unverified.status_code == 400, unverified.text
     assert "not been verified" in unverified.json()["detail"].lower()
@@ -396,12 +399,12 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     assert telegram_submit.status_code == 200, telegram_submit.text
     assert telegram_submit.json()["status"] == "verified"
     assert telegram_submit.json()["verified_at"] is not None
-    assert telegram_submit.json()["current_points"] == 1001
+    assert telegram_submit.json()["current_points"] == 1002
     telegram_claim = http.post("/api/v1/social-tasks/telegram/claim", headers=headers_a)
     assert telegram_claim.status_code == 200, telegram_claim.text
     assert telegram_claim.json()["claimed"] is True
     assert telegram_claim.json()["points_awarded"] == 1000
-    assert telegram_claim.json()["current_points"] == 2001
+    assert telegram_claim.json()["current_points"] == 2002
     telegram_dup = http.post("/api/v1/social-tasks/telegram/claim", headers=headers_a)
     assert telegram_dup.status_code == 409, telegram_dup.text
 
@@ -436,7 +439,7 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     assert youtube_claim.status_code == 200, youtube_claim.text
     assert youtube_claim.json()["claimed"] is True
     assert youtube_claim.json()["points_awarded"] == 1000
-    assert youtube_claim.json()["current_points"] == 3001
+    assert youtube_claim.json()["current_points"] == 3002
 
     # Admin updates a game setting, exports the ledger, and reads audit logs.
     settings_before = http.get("/api/v1/admin/settings", headers=admin_headers)
@@ -483,8 +486,8 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
 
         me = http.get("/api/v1/auth/me", headers=headers_a)
         assert me.status_code == 200, me.text
-        assert me.json()["balance"]["current_points"] == 5001
-        assert me.json()["balance"]["total_earned"] == 5001
+        assert me.json()["balance"]["current_points"] == 5002
+        assert me.json()["balance"]["total_earned"] == 5002
 
         evaluate = http.post("/api/v1/referrals/evaluate", headers=headers_a)
         assert evaluate.status_code == 200, evaluate.text
@@ -518,15 +521,15 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
         assert body["current_user_rank"] is not None
         usernames = [row.get("username") for row in body["entries"]]
         assert "e2e_user_a" in usernames
-        assert body["current_user_rank"]["points"] == 5001
+        assert body["current_user_rank"]["points"] == 5002
 
     profile = http.get("/api/v1/profile", headers=headers_a)
     assert profile.status_code == 200, profile.text
     profile_body = profile.json()
     assert profile_body["telegram_id"] == user_a_tg
     assert profile_body["username"] == "e2e_user_a"
-    assert profile_body["current_points"] == 5001
-    assert profile_body["total_earned"] == 5001
+    assert profile_body["current_points"] == 5002
+    assert profile_body["total_earned"] == 5002
     assert profile_body["referral_stats"]["invited"] >= 1
     assert profile_body["referral_stats"]["qualified"] >= 1
     assert profile_body["checkin_history"]

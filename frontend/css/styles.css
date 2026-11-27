@@ -1310,3 +1310,86 @@ body.drawer-open {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* -------------------------- Tap energy -------------------------- */
+
+.energy-card {
+  display: grid;
+  gap: 8px;
+}
+
+.energy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.energy-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.energy-bolt {
+  color: var(--gold-2);
+  filter: drop-shadow(0 0 6px rgba(245, 184, 0, 0.55));
+}
+
+.energy-value {
+  color: var(--gold-2);
+  font-family: var(--font-numbers);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-progress {
+  height: 12px;
+}
+
+.energy-fill {
+  background: linear-gradient(90deg, var(--royal), var(--royal-2) 35%, var(--gold) 80%, var(--gold-2));
+  transition: width 240ms ease;
+}
+
+.energy-card.is-low .energy-fill {
+  background: linear-gradient(90deg, #7f1d1d, var(--danger) 60%, var(--warning));
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+}
+
+.energy-regen {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.energy-depleted {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.12);
+  color: #fecdd3;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-depleted[hidden] {
+  display: none;
+}
+
+.mascot-tap.is-depleted .mascot-img {
+  filter: grayscale(0.55) brightness(0.7);
+}

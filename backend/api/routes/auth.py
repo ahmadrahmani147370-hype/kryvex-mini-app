@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db, get_user_balance
+from backend.api.routes.taps import build_energy_summary
 from backend.api.schemas import (
     AuthResponse,
     BalanceSummary,
@@ -42,15 +43,19 @@ _DEFAULT_DISCLAIMER = (
 )
 
 # Fallback values used only when a system_settings row has not been seeded yet.
-# They match the published product rules, including unlimited taps at a 0.2-second pace.
+# They match the published product rules: unlimited energy-based taps, no default cooldown.
 _PUBLIC_CONFIG_DEFAULTS: dict[str, Any] = {
     "tap_reward_points": 1,
     "daily_tap_limit": None,
-    "tap_cooldown_ms": 200,
-    "max_taps_per_minute": 300,
+    "tap_cooldown_ms": 0,
+    "max_taps_per_minute": 1000,
     "hourly_earning_rate": 100,
     "hourly_earning_max_hours": 8,
     "daily_checkin_points": 500,
+    "max_energy": 1000,
+    "energy_per_tap": 1,
+    "energy_regen_seconds": 3,
+    "tapping_enabled": True,
     "referral_reward_points": 2000,
     "proposed_total_supply": 1_000_000_000,
     "points_have_monetary_value": False,
@@ -184,16 +189,24 @@ def build_public_config(db: Session) -> PublicConfigResponse:
         _setting_value(settings_map, "proposed_total_supply"),
         1_000_000_000,
     )
+    tap_reward = max(1, _as_int(_setting_value(settings_map, "tap_reward_points"), 1))
     return PublicConfigResponse(
-        tap_reward=_as_int(_setting_value(settings_map, "tap_reward_points"), 1),
+        tap_reward=tap_reward,
+        points_per_tap=tap_reward,
+        max_energy=max(1, _as_int(_setting_value(settings_map, "max_energy"), 1000)),
+        energy_per_tap=max(1, _as_int(_setting_value(settings_map, "energy_per_tap"), 1)),
+        energy_regen_seconds=max(
+            1, _as_int(_setting_value(settings_map, "energy_regen_seconds"), 3)
+        ),
+        tapping_enabled=_as_bool(_setting_value(settings_map, "tapping_enabled"), True),
         daily_tap_limit=_as_optional_int(
             settings_map["daily_tap_limit"]
             if "daily_tap_limit" in settings_map
             else _PUBLIC_CONFIG_DEFAULTS["daily_tap_limit"]
         ),
-        tap_cooldown_ms=_as_int(_setting_value(settings_map, "tap_cooldown_ms"), 200),
+        tap_cooldown_ms=_as_int(_setting_value(settings_map, "tap_cooldown_ms"), 0),
         max_taps_per_minute=_as_int(
-            _setting_value(settings_map, "max_taps_per_minute"), 300
+            _setting_value(settings_map, "max_taps_per_minute"), 1000
         ),
         hourly_earn_rate=_as_int(
             _setting_value(settings_map, "hourly_earning_rate"), 100
@@ -268,6 +281,7 @@ def authenticate_telegram(
         expires_in=settings.jwt_expire_seconds,
         user=UserSummary.model_validate(user),
         balance=BalanceSummary.model_validate(balance),
+        energy=build_energy_summary(db, user),
     )
 
 
@@ -280,6 +294,7 @@ def read_me(
     return MeResponse(
         user=UserSummary.model_validate(current_user),
         balance=BalanceSummary.model_validate(balance),
+        energy=build_energy_summary(db, current_user),
     )
 
 

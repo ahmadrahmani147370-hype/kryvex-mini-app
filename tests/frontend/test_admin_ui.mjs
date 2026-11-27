@@ -227,6 +227,33 @@ async function main() {
     await assert("zero console errors after login", consoleErrors.length === 0, consoleErrors.join(" || ") || "none");
     await noOverflow(page, "analytics");
 
+    // Energy-based tap settings are viewable and savable by the admin.
+    await page.click("[data-testid='tab-game']");
+    await page.waitForSelector("[data-testid='setting-max_energy']", { timeout: 10000 });
+    const energySettings = await page.evaluate(() => {
+      const val = (key) => document.querySelector(`[data-testid='setting-${key}']`)?.value;
+      return {
+        tap_reward: val("tap_reward"),
+        max_energy: val("max_energy"),
+        energy_per_tap: val("energy_per_tap"),
+        energy_regen_seconds: val("energy_regen_seconds"),
+        tap_cooldown_ms: val("tap_cooldown_ms"),
+        tapping_enabled: document.querySelector("[data-testid='tapping-enabled']")?.checked,
+      };
+    });
+    await assert(
+      "admin energy settings render (points/tap 1, max 1000, 1 per tap, 3s regen, 0ms cooldown, tapping on)",
+      energySettings.tap_reward === "1" && energySettings.max_energy === "1000" && energySettings.energy_per_tap === "1" &&
+        energySettings.energy_regen_seconds === "3" && energySettings.tap_cooldown_ms === "0" && energySettings.tapping_enabled === true,
+      JSON.stringify(energySettings),
+    );
+    await page.click("button[form='settings-form']");
+    await page.waitForFunction(() => /Game settings saved/.test(document.body.innerText), { timeout: 10000 });
+    await assert("admin can save energy settings", true, "saved unchanged values");
+    await noOverflow(page, "game settings");
+    await assert("zero console errors on game settings", consoleErrors.length === 0, consoleErrors.join(" || ") || "none");
+    await page.click("[data-testid='tab-analytics']").catch(() => {});
+
     const shotsDir = path.join(ROOT, "preview-shots");
     fs.mkdirSync(shotsDir, { recursive: true });
     const shotPath = path.join(shotsDir, "07-admin-mobile.png");

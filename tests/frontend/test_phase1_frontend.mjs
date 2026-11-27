@@ -377,7 +377,7 @@ async function main() {
       remaining: document.querySelector("[data-testid='remaining-taps']").textContent.trim(),
     }));
     await assert("starting balance is 0", before.balance === "0", before.balance);
-    await assert("starting tap pace is Unlimited · 0.2s Pace", before.remaining === "Unlimited · 0.2s Pace", before.remaining);
+    await assert("starting tap pace is Unlimited · Energy-based (no 0.2s cooldown)", before.remaining === "Unlimited · Energy-based", before.remaining);
 
     await visibleClick(page, "[data-testid='mascot-tap']");
     await page.waitForFunction(() => {
@@ -394,7 +394,7 @@ async function main() {
       };
     });
     await assert("tap increments balance by +1", afterTap.balance === "1", afterTap.balance);
-    await assert("unlimited 0.2s-pace label stays after a valid tap", afterTap.remaining === "Unlimited · 0.2s Pace", afterTap.remaining);
+    await assert("unlimited energy-based label stays after a valid tap", afterTap.remaining === "Unlimited · Energy-based", afterTap.remaining);
     await assert(
       "tap is logged in the preview transaction ledger",
       afterTap.txCount === 1 && afterTap.last?.type === "tap" && afterTap.last?.amount === 1 && afterTap.last?.status === "preview",
@@ -664,6 +664,171 @@ async function main() {
     await settle(page, 200);
     await noOverflow(page, "home 360x740");
     await assertMobileScrollLayout(page, "360x740 home");
+
+    // ---------------- Energy-based tap-to-earn (Local Preview Mode) ----------------
+    await page.setViewport(VIEWPORT);
+    await page.evaluate((key) => {
+      localStorage.removeItem(key);
+    }, "kryvex.phase1.preview.v1");
+    await page.reload({ waitUntil: "load", timeout: 30000 });
+    await page.waitForSelector("[data-testid='energy-card']");
+    const energyStart = await page.evaluate(() => ({
+      value: document.querySelector("[data-testid='energy-value']").textContent.trim(),
+      regen: document.querySelector("[data-testid='energy-regen']").textContent.trim(),
+      depletedHidden: document.querySelector("[data-testid='energy-depleted']").hidden,
+      fill: document.getElementById("energy-progress-fill").style.width,
+      cooldownCopy: document.querySelector("[data-testid='tap-cooldown']").textContent.trim(),
+      rule: document.querySelector("[data-testid='tap-pace-rule']").textContent.trim(),
+      bodyText: document.body.innerText,
+    }));
+    await assert("energy card shows ENERGY 1,000 / 1,000", energyStart.value === "1,000 / 1,000", energyStart.value);
+    await assert("energy progress bar starts full", energyStart.fill === "100%", energyStart.fill);
+    await assert("regen indicator shows +1 energy / 3s · Full", energyStart.regen === "+1 energy / 3s · Full", energyStart.regen);
+    await assert("depleted message hidden while energy is available", energyStart.depletedHidden === true, String(energyStart.depletedHidden));
+    await assert(
+      "no 0.2s cooldown copy when tap_cooldown_ms is 0",
+      energyStart.cooldownCopy === "+1 energy / 3s · Unlimited daily" && !/0\.2\s?s|0\.2-second/.test(energyStart.bodyText),
+      `${energyStart.cooldownCopy} | rule: ${energyStart.rule}`,
+    );
+
+    // Rapid taps: no client-side 200ms lock, every valid tap costs 1 energy and earns 1 point.
+    await page.evaluate(() => {
+      const btn = document.querySelector("[data-testid='mascot-tap']");
+      for (let i = 0; i < 12; i += 1) btn.click();
+    });
+    await page.waitForFunction(() => document.querySelector("[data-testid='balance']").textContent.trim() === "12", { timeout: 3000 });
+    const afterRapid = await page.evaluate(() => ({
+      value: document.querySelector("[data-testid='energy-value']").textContent.trim(),
+      regen: document.querySelector("[data-testid='energy-regen']").textContent.trim(),
+      plus: document.querySelectorAll(".plus-float").length,
+    }));
+    await assert("12 rapid taps -> 12 points, 988 / 1,000 energy", afterRapid.value === "988 / 1,000", afterRapid.value);
+    await assert("regen countdown shown below max", /^\+1 energy \/ 3s · Next \+1 in [1-3]s · Full in /.test(afterRapid.regen), afterRapid.regen);
+    await assert("+1 animation spawned for valid taps", afterRapid.plus >= 1, String(afterRapid.plus));
+
+    // Depleted state: 0 energy disables the mascot and shows a recharge countdown.
+    await page.evaluate((key) => {
+      const raw = JSON.parse(localStorage.getItem(key));
+      raw.energy = { current: 0, lastUpdate: Date.now() };
+      localStorage.setItem(key, JSON.stringify(raw));
+    }, "kryvex.phase1.preview.v1");
+    await page.reload({ waitUntil: "load", timeout: 30000 });
+    await page.waitForSelector("[data-testid='energy-card']");
+    await settle(page, 400);
+    const depleted = await page.evaluate(() => {
+      const btn = document.querySelector("[data-testid='mascot-tap']");
+      const balanceBefore = document.querySelector("[data-testid='balance']").textContent.trim();
+      btn.click();
+      return {
+        value: document.querySelector("[data-testid='energy-value']").textContent.trim(),
+        msg: document.querySelector("[data-testid='energy-depleted']").textContent.trim(),
+        hidden: document.querySelector("[data-testid='energy-depleted']").hidden,
+        disabled: btn.disabled,
+        caption: document.querySelector("[data-testid='tap-caption']").textContent.trim(),
+        balanceBefore,
+        balanceAfter: document.querySelector("[data-testid='balance']").textContent.trim(),
+      };
+    });
+    await assert("energy depleted shows 0 / 1,000", depleted.value === "0 / 1,000", depleted.value);
+    await assert(
+      "Energy Depleted message with recharge countdown",
+      !depleted.hidden && /^Energy depleted — next energy in [1-3]s$/.test(depleted.msg),
+      depleted.msg,
+    );
+    await assert("mascot tapping disabled at 0 energy", depleted.disabled === true && depleted.caption === "RECHARGING…", `${depleted.disabled} ${depleted.caption}`);
+    await assert("tap at 0 energy awards nothing", depleted.balanceBefore === depleted.balanceAfter, `${depleted.balanceBefore} -> ${depleted.balanceAfter}`);
+    await page.screenshot({ path: path.join(SHOTS, "08-energy-depleted.png"), fullPage: false });
+    await page.waitForFunction(() => {
+      const btn = document.querySelector("[data-testid='mascot-tap']");
+      return !btn.disabled && document.querySelector("[data-testid='energy-value']").textContent.trim() === "1 / 1,000";
+    }, { timeout: 6000 });
+    await pass("tapping re-enables automatically after +1 energy regenerates (3s)");
+    await noOverflow(page, "home energy");
+    await assertMobileScrollLayout(page, "390x844 home energy");
+
+    // ---------------- Live mode (mocked backend): server-only points & energy ----------------
+    {
+      const livePage = await browser.newPage();
+      await livePage.setViewport(VIEWPORT);
+      const liveErrors = [];
+      livePage.on("pageerror", (err) => liveErrors.push(String(err)));
+      livePage.on("console", (msg) => { if (msg.type() === "error") liveErrors.push(msg.text()); });
+      await livePage.evaluateOnNewDocument(() => {
+        window.Telegram = {
+          WebApp: {
+            initData: "query_id=mock&user=%7B%22id%22%3A1%7D&auth_date=1&hash=mock",
+            initDataUnsafe: { user: { id: 1, first_name: "Mock" } },
+            ready() {}, expand() {}, onEvent() {}, setHeaderColor() {}, setBackgroundColor() {},
+            HapticFeedback: { impactOccurred() {}, notificationOccurred() {} },
+          },
+        };
+      });
+      const server = { points: 2534, energy: 3, max: 1000, tapRequests: 0, tapsAccepted: 0 };
+      const energyFields = () => ({
+        current_energy: server.energy, max_energy: server.max, energy_per_tap: 1, energy_regen_seconds: 3,
+        seconds_to_next_energy: server.energy >= server.max ? 0 : 2.5, seconds_to_full_energy: 0,
+        tapping_enabled: true, points_per_tap: 1, tap_cooldown_ms: 0, total_valid_taps: 0, total_tap_points: 0,
+        server_time: new Date().toISOString(),
+      });
+      const now = new Date().toISOString();
+      const user = { id: 1, telegram_id: 1, username: "mock", first_name: "Mock", last_name: null, referral_code: "KVMOCK", status: "active", created_at: now, last_active_at: now };
+      const json = (req, status, body) => req.respond({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
+      await livePage.setRequestInterception(true);
+      livePage.on("request", (req) => {
+        const u = new URL(req.url());
+        if (u.href.includes("telegram.org/js/telegram-web-app.js")) {
+          return req.respond({ status: 200, contentType: "application/javascript", body: "/* stub */" });
+        }
+        if (!u.pathname.startsWith("/api/v1/")) return req.continue();
+        const route = u.pathname.slice("/api/v1".length);
+        const balance = { current_points: server.points, total_earned: server.points, total_taps: server.tapsAccepted };
+        if (route === "/auth/telegram") return json(req, 200, { access_token: "mock", token_type: "bearer", expires_in: 3600, user, balance, energy: { ...energyFields(), daily_tap_limit: null } });
+        if (route === "/auth/me") return json(req, 200, { user, balance, energy: { ...energyFields(), daily_tap_limit: null } });
+        if (route === "/config/public") return json(req, 200, { tap_reward: 1, points_per_tap: 1, daily_tap_limit: null, tap_cooldown_ms: 0, max_taps_per_minute: 1000, max_energy: 1000, energy_per_tap: 1, energy_regen_seconds: 3, tapping_enabled: true, hourly_earn_rate: 100, max_earn_hours: 8, daily_checkin_reward: 500, referral_reward: 2000 });
+        if (route === "/taps/status") return json(req, 200, { ...balance, taps_today: 0, daily_tap_limit: null, tap_reward: 1, max_taps_per_minute: 1000, next_allowed_at: now, remaining_cooldown_ms: 0, ...energyFields() });
+        if (route === "/taps" && req.method() === "POST") {
+          server.tapRequests += 1;
+          const body = JSON.parse(req.postData() || "{}");
+          if (server.energy < 1) {
+            return json(req, 429, { detail: { code: "energy_depleted", message: "Energy depleted. Wait for it to recharge.", ...energyFields() } });
+          }
+          const accepted = Math.min(body.tap_count || 1, server.energy);
+          server.energy -= accepted;
+          server.tapsAccepted += accepted;
+          // Server-chosen points (+100 per tap) prove the UI never computes rewards locally.
+          server.points += accepted * 100;
+          return json(req, 200, { accepted: true, idempotent: false, points_awarded: accepted * 100, tap_count: accepted, current_points: server.points, total_taps: server.tapsAccepted, taps_today: server.tapsAccepted, daily_tap_limit: null, next_allowed_at: now, remaining_cooldown_ms: 0, transaction_id: server.tapRequests, ...energyFields() });
+        }
+        if (route === "/earning/status") return json(req, 200, { status: "idle", started_at: null, hourly_rate: 100, max_hours: 8 });
+        if (route === "/checkin/status") return json(req, 200, { claimed_today: false, current_streak: 0, history: [] });
+        if (route === "/tasks" || route === "/social-tasks" || route === "/transactions") return json(req, 200, { items: [] });
+        if (route === "/referrals") return json(req, 200, { referral_link: "https://t.me/mock", invited_count: 0, qualified_count: 0, invites: [] });
+        if (route.startsWith("/leaderboard")) return json(req, 200, { entries: [], current_user_rank: null });
+        if (route === "/profile") return json(req, 200, { task_history: [] });
+        return json(req, 404, { detail: "not mocked" });
+      });
+      await livePage.goto(url, { waitUntil: "load", timeout: 30000 });
+      await livePage.waitForFunction(() => document.querySelector(".phase-chip")?.textContent.trim() === "Live Mode", { timeout: 10000 });
+      await livePage.waitForFunction(() => document.querySelector("[data-testid='energy-value']").textContent.trim() === "3 / 1,000", { timeout: 5000 });
+      await pass("live mode shows backend energy 3 / 1,000");
+      await livePage.evaluate(() => {
+        const btn = document.querySelector("[data-testid='mascot-tap']");
+        for (let i = 0; i < 6; i += 1) btn.click();
+      });
+      await livePage.waitForFunction(() => document.querySelector("[data-testid='energy-value']").textContent.trim() === "0 / 1,000", { timeout: 5000 });
+      await settle(livePage, 300);
+      const live = await livePage.evaluate(() => ({
+        balance: document.querySelector("[data-testid='balance']").textContent.trim(),
+        disabled: document.querySelector("[data-testid='mascot-tap']").disabled,
+        msg: document.querySelector("[data-testid='energy-depleted']").textContent.trim(),
+        hidden: document.querySelector("[data-testid='energy-depleted']").hidden,
+      }));
+      await assert("live balance comes only from backend responses (2,534 + 3x100)", live.balance === "2,834", live.balance);
+      await assert("live: only taps with energy were sent/accepted (3)", server.tapsAccepted === 3, `accepted=${server.tapsAccepted} requests=${server.tapRequests}`);
+      await assert("live depleted state disables mascot with countdown", live.disabled === true && !live.hidden && /next energy in/.test(live.msg), `${live.disabled} ${live.msg}`);
+      await assert("live mode: zero console/page errors", liveErrors.length === 0, liveErrors.join(" || ") || "none");
+      await livePage.close();
+    }
 
     const shots = fs.readdirSync(SHOTS).sort();
     await assert(

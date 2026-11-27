@@ -44,7 +44,10 @@
     const contentType = res.headers.get("content-type") || "";
     const payload = contentType.includes("application/json") ? await res.json() : await res.text();
     if (!res.ok) {
-      const err = new Error((payload && payload.detail) || `Request failed (${res.status})`);
+      let detail = payload && payload.detail;
+      if (Array.isArray(detail)) detail = detail.map((item) => item.msg || String(item)).join("; ");
+      else if (detail && typeof detail === "object") detail = detail.message || JSON.stringify(detail);
+      const err = new Error(detail || `Request failed (${res.status})`);
       err.status = res.status;
       err.payload = payload;
       throw err;
@@ -134,9 +137,12 @@
   }
 
   const SETTING_FIELDS = [
-    ["tap_reward", "Tap reward"],
+    ["tap_reward", "Points per tap"],
+    ["max_energy", "Max energy"],
+    ["energy_per_tap", "Energy per tap"],
+    ["energy_regen_seconds", "Energy regen interval (seconds per +1)"],
     ["daily_tap_limit", "Daily tap limit (blank = unlimited)"],
-    ["tap_cooldown_ms", "Tap cooldown (ms)"],
+    ["tap_cooldown_ms", "Tap cooldown (ms, 0 = no cooldown)"],
     ["max_taps_per_minute", "Max taps / minute"],
     ["hourly_earn_rate", "Hourly earn rate"],
     ["max_earn_hours", "Max earn hours"],
@@ -149,23 +155,30 @@
   async function loadSettings() {
     const data = await request("/admin/settings");
     const form = $("#settings-form");
-    form.innerHTML = SETTING_FIELDS.map(([key, label]) => {
+    const enabled = data.tapping_enabled !== false;
+    const toggle = `<label class="toggle-row" data-testid="tapping-enabled-row"><input type="checkbox" name="tapping_enabled" data-testid="tapping-enabled"${enabled ? " checked" : ""} /> Tapping enabled</label>`;
+    form.innerHTML = toggle + SETTING_FIELDS.map(([key, label]) => {
       const value = data[key] === null || data[key] === undefined ? "" : data[key];
-      return `<label>${label}<input name="${key}" value="${value}" /></label>`;
+      return `<label>${label}<input name="${key}" data-testid="setting-${key}" inputmode="numeric" value="${value}" /></label>`;
     }).join("");
   }
 
   async function saveSettings(event) {
     event.preventDefault();
     const form = event.target;
-    const payload = {};
+    const payload = { tapping_enabled: Boolean(form.elements.tapping_enabled?.checked) };
     for (const [key] of SETTING_FIELDS) {
       const raw = form.elements[key].value.trim();
       if (key === "daily_tap_limit" && raw === "") {
         payload.clear_daily_tap_limit = true;
         continue;
       }
-      if (raw !== "") payload[key] = Number(raw);
+      if (raw === "") continue;
+      const num = Number(raw);
+      if (!Number.isInteger(num) || num < 0) {
+        throw new Error(`${key} must be a whole number of 0 or more.`);
+      }
+      payload[key] = num;
     }
     await request("/admin/settings", { method: "PATCH", body: payload });
     toast("Game settings saved.", "success");

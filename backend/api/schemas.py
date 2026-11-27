@@ -21,6 +21,24 @@ class BalanceSummary(BaseModel):
     total_taps: int
 
 
+class EnergySummary(BaseModel):
+    """Server-computed tap energy state (regenerated from server timestamps)."""
+
+    current_energy: int
+    max_energy: int
+    energy_per_tap: int
+    energy_regen_seconds: int
+    seconds_to_next_energy: float
+    seconds_to_full_energy: float
+    tapping_enabled: bool
+    tap_cooldown_ms: int
+    points_per_tap: int
+    daily_tap_limit: int | None
+    total_valid_taps: int
+    total_tap_points: int
+    server_time: datetime
+
+
 class UserSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -41,15 +59,22 @@ class AuthResponse(BaseModel):
     expires_in: int
     user: UserSummary
     balance: BalanceSummary
+    energy: EnergySummary | None = None
 
 
 class MeResponse(BaseModel):
     user: UserSummary
     balance: BalanceSummary
+    energy: EnergySummary | None = None
 
 
 class PublicConfigResponse(BaseModel):
     tap_reward: int
+    points_per_tap: int = 1
+    max_energy: int = 1000
+    energy_per_tap: int = 1
+    energy_regen_seconds: int = 3
+    tapping_enabled: bool = True
     daily_tap_limit: int | None
     tap_cooldown_ms: int
     max_taps_per_minute: int
@@ -75,11 +100,28 @@ class HealthResponse(BaseModel):
 
 
 class TapRequest(BaseModel):
+    # Client timestamps (if any are sent) are ignored: extra fields are
+    # dropped and all cooldown / energy maths uses server time.
     tap_count: int = Field(default=1, ge=1, le=10)
     client_batch_id: str = Field(..., min_length=1, max_length=128)
 
 
-class TapStatusResponse(BaseModel):
+class TapEnergyFields(BaseModel):
+    current_energy: int = 0
+    max_energy: int = 1000
+    energy_per_tap: int = 1
+    energy_regen_seconds: int = 3
+    seconds_to_next_energy: float = 0.0
+    seconds_to_full_energy: float = 0.0
+    tapping_enabled: bool = True
+    points_per_tap: int = 1
+    tap_cooldown_ms: int = 200
+    total_valid_taps: int = 0
+    total_tap_points: int = 0
+    server_time: datetime | None = None
+
+
+class TapStatusResponse(TapEnergyFields):
     current_points: int
     total_taps: int
     taps_today: int
@@ -91,7 +133,7 @@ class TapStatusResponse(BaseModel):
     remaining_cooldown_ms: int
 
 
-class TapResponse(BaseModel):
+class TapResponse(TapEnergyFields):
     accepted: bool
     idempotent: bool
     points_awarded: int
@@ -370,6 +412,11 @@ class AdminSettingsPatchRequest(BaseModel):
     referral_reward: int | None = None
     referral_min_active_days: int | None = None
     referral_min_taps: int | None = None
+    points_per_tap: int | None = None
+    max_energy: int | None = None
+    energy_per_tap: int | None = None
+    energy_regen_seconds: int | None = None
+    tapping_enabled: bool | None = None
     # Allow explicitly setting daily_tap_limit back to unlimited.
     clear_daily_tap_limit: bool = False
 

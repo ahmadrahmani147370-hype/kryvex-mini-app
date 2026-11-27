@@ -195,3 +195,18 @@ textarea { min-height: 88px; resize: vertical; }
 }
 .toast-error { border-color: var(--danger); }
 .toast-success { border-color: var(--success); }
+
+.settings-form .toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: row;
+  font-weight: 600;
+}
+.settings-form .toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+  flex: 0 0 auto;
+  accent-color: #f5c542;
+}

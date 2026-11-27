@@ -61,6 +61,10 @@ SETTING_API_TO_KEY = {
     "referral_reward": "referral_reward_points",
     "referral_min_active_days": "referral_min_active_days",
     "referral_min_taps": "referral_min_taps",
+    "max_energy": "max_energy",
+    "energy_per_tap": "energy_per_tap",
+    "energy_regen_seconds": "energy_regen_seconds",
+    "tapping_enabled": "tapping_enabled",
 }
 SETTING_KEY_TO_API = {value: key for key, value in SETTING_API_TO_KEY.items()}
 
@@ -74,7 +78,46 @@ INTEGER_SETTINGS = {
     "referral_reward_points",
     "referral_min_active_days",
     "referral_min_taps",
+    "max_energy",
+    "energy_per_tap",
+    "energy_regen_seconds",
 }
+
+# Inclusive (min, max) bounds validated before any admin change is saved.
+SETTING_BOUNDS: dict[str, tuple[int, int]] = {
+    "tap_reward_points": (1, 1_000_000),
+    "tap_cooldown_ms": (0, 60_000),
+    "max_taps_per_minute": (1, 100_000),
+    "daily_tap_limit": (1, 100_000_000),
+    "hourly_earning_rate": (1, 1_000_000),
+    "hourly_earning_max_hours": (1, 168),
+    "daily_checkin_points": (1, 1_000_000),
+    "referral_reward_points": (0, 10_000_000),
+    "referral_min_active_days": (0, 365),
+    "referral_min_taps": (0, 10_000_000),
+    "max_energy": (1, 1_000_000),
+    "energy_per_tap": (1, 1_000_000),
+    "energy_regen_seconds": (1, 86_400),
+}
+
+
+def _validate_setting(key: str, value: Any) -> None:
+    if key == "tapping_enabled":
+        if not isinstance(value, bool):
+            raise HTTPException(status_code=422, detail="tapping_enabled must be true or false.")
+        return
+    if value is None:
+        if key == "daily_tap_limit":
+            return
+        raise HTTPException(status_code=422, detail=f"{key} cannot be empty.")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise HTTPException(status_code=422, detail=f"{key} must be a whole number.")
+    low, high = SETTING_BOUNDS.get(key, (0, 10**12))
+    if value < low or value > high:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{key} must be between {low:,} and {high:,}.",
+        )
 
 
 def _utcnow() -> datetime:
@@ -386,6 +429,7 @@ def _settings_payload(db: Session) -> dict[str, Any]:
     for api_name, key in SETTING_API_TO_KEY.items():
         row = rows.get(key)
         payload[api_name] = None if row is None else row.value
+    payload["points_per_tap"] = payload.get("tap_reward")
     payload["raw"] = {
         key: {"value": row.value, "description": row.description}
         for key, row in rows.items()
@@ -413,8 +457,23 @@ def patch_settings(
         if api_name not in payload.model_fields_set:
             continue
         updates[key] = getattr(payload, api_name)
+    if "points_per_tap" in payload.model_fields_set and payload.points_per_tap is not None:
+        updates["tap_reward_points"] = payload.points_per_tap
     if payload.clear_daily_tap_limit:
         updates["daily_tap_limit"] = None
+    for key, value in updates.items():
+        _validate_setting(key, value)
+    if (
+        "energy_per_tap" in updates or "max_energy" in updates
+    ):
+        current = {row.key: row.value for row in db.execute(select(SystemSetting)).scalars().all()}
+        max_energy = updates.get("max_energy", current.get("max_energy", 1000))
+        per_tap = updates.get("energy_per_tap", current.get("energy_per_tap", 1))
+        if isinstance(max_energy, int) and isinstance(per_tap, int) and per_tap > max_energy:
+            raise HTTPException(
+                status_code=422,
+                detail="energy_per_tap cannot be greater than max_energy.",
+            )
 
     if not updates:
         raise HTTPException(status_code=400, detail="No settings were provided.")

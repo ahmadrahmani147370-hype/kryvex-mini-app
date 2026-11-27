@@ -32,7 +32,18 @@ def _backdate_last_tap(db: Session, user_id: int, seconds: float = 3.0) -> None:
         select(Tap).where(Tap.user_id == user_id).order_by(Tap.created_at.desc())
     ).scalars().first()
     assert last is not None
-    last.created_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+    when = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+    last.created_at = when
+    user = db.get(User, user_id)
+    assert user is not None
+    user.last_valid_tap = when
+    db.commit()
+
+
+def _set_setting(db: Session, key: str, value) -> None:
+    row = db.get(SystemSetting, key)
+    assert row is not None, key
+    row.value = value
     db.commit()
 
 
@@ -60,9 +71,11 @@ def test_unlimited_paced_taps_credit_balance_and_history(
     assert body["taps_today"] == 0
     assert body["daily_tap_limit"] is None
     assert body["tap_reward"] == 1
-    assert body["tap_cooldown_ms"] == 200
-    assert body["max_taps_per_minute"] == 300
+    assert body["tap_cooldown_ms"] == 0
+    assert body["max_taps_per_minute"] == 1000
     assert body["remaining_cooldown_ms"] == 0
+    assert body["current_energy"] == 1000
+    assert body["max_energy"] == 1000
 
     first = client.post(
         TAPS_URL, headers=headers, json={"tap_count": 1, "client_batch_id": _batch()}
@@ -76,9 +89,10 @@ def test_unlimited_paced_taps_credit_balance_and_history(
     assert first_body["total_taps"] == 1
     assert first_body["taps_today"] == 1
     assert first_body["daily_tap_limit"] is None
-    assert first_body["remaining_cooldown_ms"] > 0
+    # Default: no cooldown, so the very next tap is allowed immediately.
+    assert first_body["remaining_cooldown_ms"] == 0
+    assert first_body["current_energy"] == 999
 
-    _backdate_last_tap(db_session, user_id, seconds=3)
     second = client.post(
         TAPS_URL, headers=headers, json={"tap_count": 1, "client_batch_id": _batch()}
     )
@@ -108,6 +122,7 @@ def test_tap_after_200ms_cooldown_is_accepted(
     restore_system_settings: None,
 ) -> None:
     _seed(db_session)
+    _set_setting(db_session, "tap_cooldown_ms", 200)
     headers = player["headers"]
     user_id = player["user"].id
     first = client.post(
@@ -134,6 +149,7 @@ def test_cooldown_returns_429_with_retry_after(
     restore_system_settings: None,
 ) -> None:
     _seed(db_session)
+    _set_setting(db_session, "tap_cooldown_ms", 200)
     headers = player["headers"]
     first = client.post(
         TAPS_URL, headers=headers, json={"tap_count": 1, "client_batch_id": _batch()}
@@ -234,6 +250,7 @@ def test_rate_limit_violations_raise_fraud_score_without_auto_ban(
     restore_system_settings: None,
 ) -> None:
     _seed(db_session)
+    _set_setting(db_session, "tap_cooldown_ms", 200)
     headers = player["headers"]
     user_id = player["user"].id
 

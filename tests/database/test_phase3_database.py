@@ -297,15 +297,25 @@ def test_seed_does_not_overwrite_later_setting_changes(session: Session) -> None
     assert setting.value == 999
 
 
-def test_seed_default_tap_pace_is_200ms_and_300_per_minute(session: Session) -> None:
+def test_seed_default_tap_pace_has_no_cooldown_and_energy_defaults(session: Session) -> None:
     seed_defaults(session)
     session.flush()
     cooldown = session.get(SystemSetting, "tap_cooldown_ms")
     max_tpm = session.get(SystemSetting, "max_taps_per_minute")
     limit = session.get(SystemSetting, "daily_tap_limit")
-    assert cooldown is not None and cooldown.value == 200
-    assert max_tpm is not None and max_tpm.value == 300
+    assert cooldown is not None and cooldown.value == 0
+    assert max_tpm is not None and max_tpm.value == 1000
     assert limit is not None and limit.value is None
+    expected = {
+        "tap_reward_points": 1,
+        "max_energy": 1000,
+        "energy_per_tap": 1,
+        "energy_regen_seconds": 3,
+        "tapping_enabled": True,
+    }
+    for key, value in expected.items():
+        row = session.get(SystemSetting, key)
+        assert row is not None and row.value == value, key
 
 
 def test_seed_does_not_overwrite_custom_tap_pace(session: Session) -> None:

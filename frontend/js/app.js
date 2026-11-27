@@ -15,6 +15,7 @@ import {
 import { getInitDataForAuthHeader, haptic, initTelegram } from "./telegram.js";
 import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
+import { formatCountdown, projectEnergy } from "./energy.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -22,7 +23,15 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const telegramSession = initTelegram();
 let lastTapAt = 0;
 let earningTimer = null;
+let energyTimer = null;
 let liveSession = null;
+/** Last server-reported energy state (live mode). Display interpolation only. */
+let liveEnergy = null;
+/** Live tap queue: taps are sent to the backend in small batches, one request at a time. */
+const tapQueue = { pending: 0, inFlight: false, lastResponseAt: 0, timer: null, points: [] };
+const MAX_TAP_BATCH = 10;
+const MAX_PENDING_TAPS = 30;
+let energyResyncAt = 0;
 
 function formatInt(n) {
   return Number(n).toLocaleString("en-US");
@@ -65,18 +74,22 @@ function earningViewModel(snapshot, now = new Date()) {
   };
 }
 
+function energyRuleCopy() {
+  const points = CONFIG.TAP_REWARD;
+  const perTap = CONFIG.ENERGY_PER_TAP;
+  return `each valid tap earns ${formatInt(points)} ${points === 1 ? "point" : "points"} and uses ${formatInt(perTap)} energy (max ${formatInt(CONFIG.MAX_ENERGY)}, +1 energy every ${CONFIG.ENERGY_REGEN_SECONDS}s)`;
+}
+
 function renderTapPaceCopy() {
-  const cooldown = formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS);
-  const seconds = cooldown.endsWith("s") ? cooldown.slice(0, -1) : cooldown;
-  const maxPerMin = formatInt(CONFIG.MAX_TAPS_PER_MINUTE);
   const rule = $("[data-testid='tap-pace-rule']");
-  if (rule) {
-    if (CONFIG.DAILY_TAP_LIMIT == null) {
-      rule.textContent = `Unlimited taps at a ${seconds}-second pace (up to ${maxPerMin} valid taps per minute).`;
-    } else {
-      rule.textContent = `Up to ${formatInt(CONFIG.DAILY_TAP_LIMIT)} taps per day at a ${seconds}-second pace (max ${maxPerMin} taps per minute).`;
-    }
-  }
+  if (!rule) return;
+  const daily = CONFIG.DAILY_TAP_LIMIT == null
+    ? "Unlimited daily taps"
+    : `Up to ${formatInt(CONFIG.DAILY_TAP_LIMIT)} taps per day`;
+  const cooldown = CONFIG.TAP_COOLDOWN_MS > 0
+    ? ` A ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} cooldown applies between taps.`
+    : "";
+  rule.textContent = `${daily} — ${energyRuleCopy()}.${cooldown}`;
 }
 
 function formatDateTime(iso) {
@@ -134,7 +147,7 @@ function setPill(el, status, label) {
   el.textContent = label;
 }
 
-function spawnPlusOne(event) {
+function spawnPlusOne(event, amount = 1) {
   const layer = $("#plus-layer");
   const stage = layer && layer.parentElement;
   if (!layer || !stage) return;
@@ -147,7 +160,7 @@ function spawnPlusOne(event) {
     : rect.height * 0.3;
   const particle = document.createElement("span");
   particle.className = "plus-float";
-  particle.textContent = "+1";
+  particle.textContent = `+${Number.isInteger(amount) && amount > 0 ? amount : 1}`;
   const jitter = (Math.random() - 0.5) * 36;
   particle.style.left = `${Math.min(rect.width - 12, Math.max(12, x + jitter))}px`;
   particle.style.top = `${Math.max(8, y - 8)}px`;
@@ -316,7 +329,9 @@ function escapeHtml(value) {
 
 function tapPaceLabel(snapshot) {
   if (snapshot.remainingTaps === null || snapshot.remainingTaps === undefined) {
-    return `Unlimited · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} Pace`;
+    return CONFIG.TAP_COOLDOWN_MS > 0
+      ? `Unlimited · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} cooldown`
+      : "Unlimited · Energy-based";
   }
   return `${formatInt(snapshot.remainingTaps)} / ${formatInt(CONFIG.DAILY_TAP_LIMIT)}`;
 }
@@ -324,12 +339,85 @@ function tapPaceLabel(snapshot) {
 function renderCooldown() {
   const el = $("[data-testid='tap-cooldown']");
   if (!el) return;
+  const regenCopy = `+1 energy / ${CONFIG.ENERGY_REGEN_SECONDS}s`;
+  const dailyCopy = CONFIG.DAILY_TAP_LIMIT == null ? "Unlimited daily" : `${formatInt(CONFIG.DAILY_TAP_LIMIT)} taps / day`;
+  if (CONFIG.TAP_COOLDOWN_MS <= 0) {
+    el.textContent = `${regenCopy} · ${dailyCopy}`;
+    return;
+  }
   const remaining = Math.max(0, (lastTapAt + CONFIG.TAP_COOLDOWN_MS) - Date.now());
   if (remaining > 0) {
-    el.textContent = `Wait ${(remaining / 1000).toFixed(1)}s`;
+    el.textContent = `Wait ${(remaining / 1000).toFixed(1)}s · ${regenCopy}`;
   } else {
-    el.textContent = `Ready · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} cooldown`;
+    el.textContent = `Ready · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} cooldown · ${regenCopy}`;
   }
+}
+
+/** Current energy for display: server/preview state projected to now. */
+function currentEnergyView(snapshot) {
+  const base = snapshot && snapshot.energy ? snapshot.energy : null;
+  if (!base) return null;
+  const projected = projectEnergy(base, Date.now() - (base.observedAt || Date.now()));
+  return {
+    ...projected,
+    perTap: base.perTap || 1,
+    tappingEnabled: base.tappingEnabled !== false,
+  };
+}
+
+function renderEnergy(snapshot) {
+  const view = currentEnergyView(snapshot);
+  if (!view) return null;
+  // Energy shown is always the backend (or preview ledger) value, never an optimistic guess.
+  const shown = Math.max(0, view.current);
+  const value = $("[data-testid='energy-value']");
+  if (value) value.textContent = `${formatInt(shown)} / ${formatInt(view.max)}`;
+  const bar = $("#energy-progress");
+  const fill = $("#energy-progress-fill");
+  const pct = view.max > 0 ? Math.min(100, Math.max(0, (shown / view.max) * 100)) : 0;
+  if (fill) fill.style.width = `${pct}%`;
+  if (bar) {
+    bar.setAttribute("aria-valuemax", String(view.max));
+    bar.setAttribute("aria-valuenow", String(shown));
+  }
+  const depleted = shown < view.perTap;
+  const card = $("[data-testid='energy-card']");
+  if (card) {
+    card.classList.toggle("is-low", depleted || pct <= 10);
+    card.classList.toggle("is-depleted", depleted);
+  }
+  const regen = $("[data-testid='energy-regen']");
+  if (regen) {
+    const rate = `+1 energy / ${view.regenSeconds}s`;
+    if (!view.tappingEnabled) {
+      regen.textContent = `${rate} · Tapping is paused by the admin`;
+    } else if (view.current >= view.max) {
+      regen.textContent = `${rate} · Full`;
+    } else {
+      regen.textContent = `${rate} · Next +1 in ${formatCountdown(view.secondsToNext)} · Full in ${formatCountdown(view.secondsToFull)}`;
+    }
+  }
+  const depletedEl = $("[data-testid='energy-depleted']");
+  if (depletedEl) {
+    if (!view.tappingEnabled) {
+      depletedEl.hidden = false;
+      depletedEl.textContent = "Tapping is temporarily disabled by the admin.";
+    } else if (depleted) {
+      depletedEl.hidden = false;
+      const needed = Math.max(0, view.perTap - view.current);
+      const wait = needed <= 1
+        ? view.secondsToNext
+        : view.secondsToNext + (needed - 1) * view.regenSeconds;
+      depletedEl.textContent = `Energy depleted — next energy in ${formatCountdown(wait)}`;
+    } else {
+      depletedEl.hidden = true;
+    }
+  }
+  const caption = $("[data-testid='tap-caption']");
+  if (caption) {
+    caption.textContent = !view.tappingEnabled ? "TAPPING PAUSED" : depleted ? "RECHARGING…" : "TAP TO EARN";
+  }
+  return { ...view, shown, depleted };
 }
 
 function render(snapshot) {
@@ -349,13 +437,7 @@ function render(snapshot) {
   if (fill) fill.style.width = `${pct}%`;
   if (bar) bar.setAttribute("aria-valuenow", String(limited ? snapshot.remainingTaps : 100));
   renderCooldown();
-
-  const mascot = $("#mascot-tap");
-  if (mascot) {
-    const locked = limited && snapshot.remainingTaps <= 0;
-    mascot.classList.toggle("is-locked", locked);
-    mascot.disabled = locked;
-  }
+  applyMascotLock(snapshot);
 
   const streak = $("[data-testid='checkin-streak']");
   if (streak) {
@@ -382,21 +464,69 @@ function render(snapshot) {
   renderProfile(snapshot);
 }
 
+function applyMascotLock(snapshot) {
+  const energy = renderEnergy(snapshot);
+  const mascot = $("#mascot-tap");
+  if (!mascot) return energy;
+  const limited = snapshot.remainingTaps !== null && snapshot.remainingTaps !== undefined && CONFIG.DAILY_TAP_LIMIT;
+  const dailyLocked = Boolean(limited && snapshot.remainingTaps <= 0);
+  const depleted = Boolean(energy && energy.depleted);
+  const disabled = Boolean(energy && !energy.tappingEnabled);
+  const locked = dailyLocked || depleted || disabled;
+  mascot.classList.toggle("is-locked", locked);
+  mascot.classList.toggle("is-depleted", depleted);
+  mascot.disabled = locked;
+  mascot.setAttribute("aria-disabled", locked ? "true" : "false");
+  return energy;
+}
+
+function currentSnapshot() {
+  return liveSession ? liveSnapshot() : store.getSnapshot();
+}
+
+/** Re-render energy + mascot lock; re-sync with the backend when a depleted user can tap again. */
+function tickEnergy() {
+  const snapshot = currentSnapshot();
+  const mascot = $("#mascot-tap");
+  const wasLocked = Boolean(mascot && mascot.disabled);
+  const energy = applyMascotLock(snapshot);
+  if (liveSession && wasLocked && energy && !energy.depleted && energy.tappingEnabled && Date.now() > energyResyncAt) {
+    energyResyncAt = Date.now() + 5000;
+    api.tapStatus().then((status) => {
+      if (!liveSession) return;
+      liveSession.tapStatus = status;
+      setLiveEnergy(status);
+      applyMascotLock(liveSnapshot());
+    }).catch(() => {});
+  }
+}
+
+function startEnergyClock() {
+  if (energyTimer) window.clearInterval(energyTimer);
+  energyTimer = window.setInterval(tickEnergy, 250);
+}
+
 function handleTap(event) {
   const now = Date.now();
-  if (now - lastTapAt < CONFIG.TAP_MIN_INTERVAL_MS) return;
-  lastTapAt = now;
+  if (CONFIG.TAP_MIN_INTERVAL_MS > 0 && now - lastTapAt < CONFIG.TAP_MIN_INTERVAL_MS) return;
 
   if (liveSession) {
     handleLiveTap(event);
     return;
   }
+  if (CONFIG.TAP_COOLDOWN_MS > 0 && now - lastTapAt < CONFIG.TAP_COOLDOWN_MS) return;
   const result = store.recordTap();
   if (!result.ok) {
     haptic("warning");
-    toast("Daily tap limit reached. Come back tomorrow.", "warning");
+    if (result.reason === "energy") {
+      toast("Energy depleted. Wait for it to recharge.", "warning");
+      applyMascotLock(store.getSnapshot());
+    } else {
+      toast("Daily tap limit reached. Come back tomorrow.", "warning");
+    }
     return;
   }
+  lastTapAt = now;
   haptic("impact");
   pulseMascot();
   spawnPlusOne(event);
@@ -670,6 +800,10 @@ function applyPublicConfig(config) {
   if ("max_earn_hours" in config) CONFIG.MAX_EARN_HOURS = config.max_earn_hours;
   if ("daily_checkin_reward" in config) CONFIG.DAILY_CHECKIN_REWARD = config.daily_checkin_reward;
   if ("referral_reward" in config) CONFIG.REFERRAL_REWARD = config.referral_reward;
+  if ("max_energy" in config) CONFIG.MAX_ENERGY = config.max_energy;
+  if ("energy_per_tap" in config) CONFIG.ENERGY_PER_TAP = config.energy_per_tap;
+  if ("energy_regen_seconds" in config) CONFIG.ENERGY_REGEN_SECONDS = config.energy_regen_seconds;
+  if ("tapping_enabled" in config) CONFIG.TAPPING_ENABLED = config.tapping_enabled;
   renderTapPaceCopy();
   renderCooldown();
 }
@@ -686,6 +820,7 @@ function liveSnapshot() {
     totalTaps: me.balance.total_taps,
     tapsToday: tap.taps_today || 0,
     remainingTaps: limit == null ? null : Math.max(0, limit - (tap.taps_today || 0)),
+    energy: liveEnergy,
     checkinClaimedToday: Boolean(checkin.claimed_today),
     checkinStreak: checkin.current_streak || 0,
     checkinHistory: (checkin.history || []).map((item) => ({
@@ -730,6 +865,7 @@ async function refreshLive() {
     api.getProfile(),
     api.getTransactions(),
   ]);
+  setLiveEnergy(tapStatus && typeof tapStatus.current_energy === "number" ? tapStatus : me && me.energy);
   liveSession = {
     ...liveSession,
     me,
@@ -788,23 +924,139 @@ function renderLiveExtras() {
   }
 }
 
-async function handleLiveTap(event) {
+/** Store the backend's energy state (never computed or awarded locally). */
+function setLiveEnergy(source) {
+  if (!source || typeof source.current_energy !== "number") return;
+  liveEnergy = {
+    current: source.current_energy,
+    max: source.max_energy ?? CONFIG.MAX_ENERGY,
+    perTap: source.energy_per_tap ?? CONFIG.ENERGY_PER_TAP,
+    regenSeconds: source.energy_regen_seconds ?? CONFIG.ENERGY_REGEN_SECONDS,
+    secondsToNext: source.seconds_to_next_energy ?? 0,
+    tappingEnabled: source.tapping_enabled ?? liveEnergy?.tappingEnabled ?? CONFIG.TAPPING_ENABLED,
+    observedAt: Date.now(),
+  };
+  if (typeof source.tap_cooldown_ms === "number") CONFIG.TAP_COOLDOWN_MS = source.tap_cooldown_ms;
+  if (typeof source.max_energy === "number") CONFIG.MAX_ENERGY = source.max_energy;
+  if (typeof source.energy_per_tap === "number") CONFIG.ENERGY_PER_TAP = source.energy_per_tap;
+  if (typeof source.energy_regen_seconds === "number") CONFIG.ENERGY_REGEN_SECONDS = source.energy_regen_seconds;
+  if (typeof source.tapping_enabled === "boolean") CONFIG.TAPPING_ENABLED = source.tapping_enabled;
+  if (typeof source.points_per_tap === "number") CONFIG.TAP_REWARD = source.points_per_tap;
+}
+
+function newBatchId() {
+  const rand = (window.crypto && window.crypto.randomUUID)
+    ? window.crypto.randomUUID()
+    : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return `tap_${rand}`;
+}
+
+function handleLiveTap(event) {
+  const view = currentEnergyView(liveSnapshot());
+  if (view && !view.tappingEnabled) {
+    haptic("warning");
+    toast("Tapping is temporarily disabled by the admin.", "warning");
+    return;
+  }
+  const queued = tapQueue.pending + (tapQueue.inFlight ? tapQueue.inFlightCount || 0 : 0);
+  if (view && view.current - queued * view.perTap < view.perTap) {
+    haptic("warning");
+    applyMascotLock(liveSnapshot());
+    return;
+  }
+  if (tapQueue.pending >= MAX_PENDING_TAPS) return;
+  lastTapAt = Date.now();
+  tapQueue.pending += 1;
+  tapQueue.points.push(
+    event && typeof event.clientX === "number" ? { clientX: event.clientX, clientY: event.clientY } : null,
+  );
+  haptic("impact");
+  pulseMascot();
+  renderEnergy(liveSnapshot());
+  flushTapQueue();
+}
+
+function scheduleFlush(delayMs) {
+  if (tapQueue.timer) return;
+  tapQueue.timer = window.setTimeout(() => {
+    tapQueue.timer = null;
+    flushTapQueue();
+  }, Math.max(0, delayMs));
+}
+
+/**
+ * Send queued taps one request at a time. Points and energy shown on screen
+ * come only from the backend response. When an admin configures a cooldown
+ * the batch size is limited so the server never sees taps faster than it.
+ */
+async function flushTapQueue() {
+  if (!liveSession || tapQueue.inFlight || tapQueue.pending <= 0) return;
+  let count = Math.min(tapQueue.pending, MAX_TAP_BATCH);
+  const cooldown = Math.max(0, Number(CONFIG.TAP_COOLDOWN_MS) || 0);
+  if (cooldown > 0 && tapQueue.lastResponseAt) {
+    const sinceLast = Date.now() - tapQueue.lastResponseAt;
+    const allowed = Math.floor((sinceLast - 15) / cooldown);
+    if (allowed < 1) {
+      scheduleFlush(cooldown + 15 - sinceLast);
+      return;
+    }
+    count = Math.min(count, allowed);
+  }
+  tapQueue.pending -= count;
+  const points = tapQueue.points.splice(0, count);
+  tapQueue.inFlight = true;
+  tapQueue.inFlightCount = count;
   try {
-    const result = await api.tap({
-      tap_count: 1,
-      client_batch_id: `tap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    });
-    liveSession.tapStatus = result;
+    const result = await api.tap({ tap_count: count, client_batch_id: newBatchId() });
+    liveSession.tapStatus = { ...(liveSession.tapStatus || {}), ...result };
     liveSession.me.balance.current_points = result.current_points;
     liveSession.me.balance.total_taps = result.total_taps;
-    haptic("impact");
-    pulseMascot();
-    spawnPlusOne(event);
-    render(liveSnapshot());
+    setLiveEnergy(result);
+    const accepted = Math.max(0, Number(result.tap_count) || 0);
+    const perTapPoints = accepted > 0 ? Math.max(1, Math.round((result.points_awarded || 0) / accepted)) : 0;
+    for (let i = 0; i < Math.min(accepted, 12); i += 1) {
+      const point = points[i] || points[points.length - 1] || null;
+      window.setTimeout(() => spawnPlusOne(point, perTapPoints), i * 45);
+    }
+    if (accepted < count) {
+      tapQueue.pending = 0;
+      tapQueue.points = [];
+    }
   } catch (err) {
-    haptic("warning");
-    toast(err.message || "Tap was not accepted.", "warning");
+    if (err && err.detail && typeof err.detail === "object") setLiveEnergy(err.detail);
+    if (err && err.code === "energy_depleted") {
+      tapQueue.pending = 0;
+      tapQueue.points = [];
+      haptic("warning");
+    } else if (err && err.code === "tapping_disabled") {
+      tapQueue.pending = 0;
+      tapQueue.points = [];
+      haptic("warning");
+      toast(err.message || "Tapping is temporarily disabled.", "warning");
+    } else if (err && err.status === 429 && /cooldown/i.test(err.message || "")) {
+      // Admin cooldown: keep the taps queued and retry after the server's wait.
+      tapQueue.pending = Math.min(MAX_PENDING_TAPS, tapQueue.pending + count);
+      tapQueue.points = points.concat(tapQueue.points).slice(0, MAX_PENDING_TAPS);
+      tapQueue.lastResponseAt = Date.now();
+      tapQueue.inFlight = false;
+      tapQueue.inFlightCount = 0;
+      scheduleFlush(Math.max(cooldown || 200, 200));
+      return;
+    } else {
+      tapQueue.pending = 0;
+      tapQueue.points = [];
+      haptic("warning");
+      toast(err.message || "Tap was not accepted.", "warning");
+    }
+  } finally {
+    if (tapQueue.inFlight) {
+      tapQueue.inFlight = false;
+      tapQueue.inFlightCount = 0;
+      tapQueue.lastResponseAt = Date.now();
+    }
   }
+  render(liveSnapshot());
+  if (tapQueue.pending > 0) flushTapQueue();
 }
 
 async function boot() {
@@ -835,6 +1087,7 @@ async function boot() {
   }
 
   startEarningClock();
+  startEnergyClock();
   window.KRYVEX = {
     version: liveSession ? "live" : "phase-1-preview",
     isBackendConnected,

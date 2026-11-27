@@ -391,9 +391,14 @@ def test_public_config_returns_unlimited_slow_tap_settings(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["daily_tap_limit"] is None
-    assert body["tap_cooldown_ms"] == 200
-    assert body["max_taps_per_minute"] == 300
+    assert body["tap_cooldown_ms"] == 0
+    assert body["max_taps_per_minute"] == 1000
     assert body["tap_reward"] == 1
+    assert body["points_per_tap"] == 1
+    assert body["max_energy"] == 1000
+    assert body["energy_per_tap"] == 1
+    assert body["energy_regen_seconds"] == 3
+    assert body["tapping_enabled"] is True
     assert body["hourly_earn_rate"] == 100
     assert body["max_earn_hours"] == 8
     assert body["daily_checkin_reward"] == 500

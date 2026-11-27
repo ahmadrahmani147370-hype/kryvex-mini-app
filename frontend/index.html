@@ -84,16 +84,44 @@
             />
             <span class="tap-ripple" aria-hidden="true"></span>
           </button>
-          <p class="tap-caption">TAP TO EARN</p>
+          <p class="tap-caption" data-testid="tap-caption">TAP TO EARN</p>
           <div class="plus-layer" id="plus-layer" aria-hidden="true"></div>
         </div>
+
+        <article class="card energy-card" data-testid="energy-card" aria-live="polite">
+          <div class="energy-head">
+            <span class="energy-label">
+              <svg class="energy-bolt" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                <path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" />
+              </svg>
+              ENERGY
+            </span>
+            <strong class="energy-value" data-testid="energy-value">1,000 / 1,000</strong>
+          </div>
+          <div
+            class="progress energy-progress"
+            id="energy-progress"
+            role="progressbar"
+            aria-label="Tap energy"
+            aria-valuemin="0"
+            aria-valuemax="1000"
+            aria-valuenow="1000"
+            data-testid="energy-progress"
+          >
+            <div class="progress-fill energy-fill" id="energy-progress-fill" style="width:100%"></div>
+          </div>
+          <p class="energy-regen" data-testid="energy-regen">+1 energy / 3s · Full</p>
+          <p class="energy-depleted" data-testid="energy-depleted" role="status" hidden>
+            Energy depleted — next energy in 3s
+          </p>
+        </article>
 
         <article class="card taps-card">
           <div class="taps-head">
             <span>Tap Pace</span>
-            <strong data-testid="remaining-taps">Unlimited · 0.2s Pace</strong>
+            <strong data-testid="remaining-taps">Unlimited · Energy-based</strong>
           </div>
-          <p class="muted" data-testid="tap-cooldown" style="margin-top:8px">Ready · 0.2s cooldown</p>
+          <p class="muted" data-testid="tap-cooldown" style="margin-top:8px">+1 energy / 3s · Unlimited daily</p>
           <div
             class="progress"
             id="taps-progress"
@@ -161,12 +189,12 @@
           <h2>Tap-to-Earn</h2>
           <ul class="rules-list">
             <li>Each valid tap earns 1 game point.</li>
-            <li data-testid="tap-pace-rule">Unlimited taps at a 0.2-second pace (up to 300 valid taps per minute).</li>
+            <li data-testid="tap-pace-rule">Unlimited daily taps — each valid tap earns 1 point and uses 1 energy (max 1,000, +1 energy every 3s).</li>
             <li>Rewards are validated on the server in Phase 5. This screen is a Phase 1 preview.</li>
           </ul>
           <div class="taps-head" style="margin-top:12px">
             <span>Remaining today</span>
-            <strong data-testid="earn-remaining-taps">Unlimited · 0.2s Pace</strong>
+            <strong data-testid="earn-remaining-taps">Unlimited · Energy-based</strong>
           </div>
         </article>
 

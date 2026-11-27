@@ -54,9 +54,16 @@ async function request(path, { method = "GET", body = undefined, auth = true } =
   const payload = contentType.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
     const detail = payload && payload.detail ? payload.detail : `Request to ${path} failed with ${res.status}`;
-    const err = new Error(typeof detail === "string" ? detail : `Request to ${path} failed with ${res.status}`);
+    let message = `Request to ${path} failed with ${res.status}`;
+    if (typeof detail === "string") message = detail;
+    else if (detail && typeof detail === "object" && typeof detail.message === "string") message = detail.message;
+    const err = new Error(message);
     err.status = res.status;
     err.payload = payload;
+    err.code = detail && typeof detail === "object" ? detail.code || null : null;
+    err.detail = detail;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    err.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : null;
     throw err;
   }
   return payload;
