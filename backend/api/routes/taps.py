@@ -1,4 +1,4 @@
-"""Tap-to-earn endpoints: unlimited daily taps at a slow, server-validated pace."""
+"""Tap-to-earn endpoints: unlimited daily taps at a server-validated 0.2s pace."""
 
 from __future__ import annotations
 

@@ -125,6 +125,90 @@ async function noOverflow(page, label) {
 }
 
 
+async function assertMobileScrollLayout(page, label) {
+  const info = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const body = document.body;
+    const app = document.getElementById("app");
+    const main = document.querySelector(".app-main");
+    const nav = document.querySelector(".bottom-nav");
+    const mascot = document.querySelector(".mascot-tap");
+    const cs = (el) => (el ? window.getComputedStyle(el) : null);
+    const appCs = cs(app);
+    const mainCs = cs(main);
+    const htmlCs = cs(doc);
+    const bodyCs = cs(body);
+    const mascotCs = cs(mascot);
+    let scrollWorked = false;
+    let scrollTopAfter = 0;
+    if (main) {
+      const previous = main.scrollTop;
+      const target = Math.min(main.scrollHeight - main.clientHeight, 80);
+      main.scrollTop = target;
+      scrollTopAfter = main.scrollTop;
+      scrollWorked = main.scrollHeight > main.clientHeight + 1 ? main.scrollTop > 0 : true;
+      main.scrollTop = previous;
+    }
+    const navBox = nav ? nav.getBoundingClientRect() : null;
+    const mainBox = main ? main.getBoundingClientRect() : null;
+    const contentBottom = main ? main.scrollHeight : 0;
+    const mainPadBottom = mainCs ? parseFloat(mainCs.paddingBottom) || 0 : 0;
+    const navOverlaps = Boolean(
+      navBox && mainBox && mainPadBottom < navBox.height - 1
+    );
+    const offenders = [];
+    const maxW = doc.clientWidth;
+    for (const el of document.querySelectorAll("body, #app, .app, .app-main, .view, .card, .bottom-nav, .app-header, .phase-banner")) {
+      if (!el || el.hidden) continue;
+      if (el.scrollWidth > maxW + 1) {
+        offenders.push(`${el.tagName}.${el.className} scroll=${el.scrollWidth} client=${el.clientWidth}`);
+      }
+    }
+    const touch = (style) => (style ? style.touchAction : null);
+    return {
+      viewport: { w: window.innerWidth, h: window.innerHeight },
+      docOverflow: htmlCs?.overflow,
+      bodyOverflow: bodyCs?.overflow,
+      appOverflow: appCs?.overflow,
+      mainOverflowY: mainCs?.overflowY,
+      htmlTouch: touch(htmlCs),
+      bodyTouch: touch(bodyCs),
+      mainTouch: touch(mainCs),
+      mascotTouch: touch(mascotCs),
+      mainScrollHeight: main ? main.scrollHeight : 0,
+      mainClientHeight: main ? main.clientHeight : 0,
+      scrollWorked,
+      scrollTopAfter,
+      mainPadBottom,
+      navHeight: navBox ? navBox.height : 0,
+      navOverlaps,
+      documentScrollWidth: doc.scrollWidth,
+      documentClientWidth: doc.clientWidth,
+      offenders,
+    };
+  });
+  await assert(
+    `no horizontal overflow at ${label}`,
+    info.documentScrollWidth <= info.documentClientWidth + 1 && info.offenders.length === 0,
+    JSON.stringify(info),
+  );
+  await assert(
+    `1-finger vertical scroller is .app-main at ${label}`,
+    (info.docOverflow || "").includes("hidden")
+      && (info.bodyOverflow || "").includes("hidden")
+      && (info.appOverflow || "").includes("hidden")
+      && (info.mainOverflowY === "auto" || info.mainOverflowY === "scroll")
+      && String(info.htmlTouch || "").includes("pan-y")
+      && String(info.bodyTouch || "").includes("pan-y")
+      && String(info.mainTouch || "").includes("pan-y")
+      && String(info.mascotTouch || "").includes("manipulation")
+      && info.scrollWorked === true
+      && info.navOverlaps === false,
+    JSON.stringify(info),
+  );
+}
+
+
 async function settle(page, ms = 450) {
   await new Promise((r) => setTimeout(r, ms));
 }
@@ -242,6 +326,7 @@ async function main() {
     // 3. Navigation + overflow + screenshots
     await settle(page);
     await noOverflow(page, "home");
+    await assertMobileScrollLayout(page, "390x844 home");
     await page.screenshot({ path: path.join(SHOTS, "01-home.png"), fullPage: false });
 
     await page.click("[data-testid='nav-earn']");
@@ -292,7 +377,7 @@ async function main() {
       remaining: document.querySelector("[data-testid='remaining-taps']").textContent.trim(),
     }));
     await assert("starting balance is 0", before.balance === "0", before.balance);
-    await assert("starting tap pace is Unlimited · Slow Pace", before.remaining === "Unlimited · Slow Pace", before.remaining);
+    await assert("starting tap pace is Unlimited · 0.2s Pace", before.remaining === "Unlimited · 0.2s Pace", before.remaining);
 
     await visibleClick(page, "[data-testid='mascot-tap']");
     await page.waitForFunction(() => {
@@ -309,7 +394,7 @@ async function main() {
       };
     });
     await assert("tap increments balance by +1", afterTap.balance === "1", afterTap.balance);
-    await assert("unlimited slow-pace label stays after a valid tap", afterTap.remaining === "Unlimited · Slow Pace", afterTap.remaining);
+    await assert("unlimited 0.2s-pace label stays after a valid tap", afterTap.remaining === "Unlimited · 0.2s Pace", afterTap.remaining);
     await assert(
       "tap is logged in the preview transaction ledger",
       afterTap.txCount === 1 && afterTap.last?.type === "tap" && afterTap.last?.amount === 1 && afterTap.last?.status === "preview",
@@ -564,6 +649,21 @@ async function main() {
         disclaimer.includes("no guaranteed monetary value"),
       disclaimer,
     );
+
+    const drawerStillOpen = await page.evaluate(() => {
+      const backdrop = document.getElementById("drawer-backdrop");
+      return Boolean(backdrop && !backdrop.hidden);
+    });
+    if (drawerStillOpen) {
+      await page.click("[data-testid='drawer-close']");
+      await page.waitForFunction(() => document.getElementById("drawer-backdrop").hidden);
+    }
+    await page.click("[data-testid='nav-home']");
+    await page.waitForSelector("[data-testid='view-home']:not([hidden])");
+    await page.setViewport({ width: 360, height: 740, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await settle(page, 200);
+    await noOverflow(page, "home 360x740");
+    await assertMobileScrollLayout(page, "360x740 home");
 
     const shots = fs.readdirSync(SHOTS).sort();
     await assert(

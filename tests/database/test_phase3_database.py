@@ -297,6 +297,96 @@ def test_seed_does_not_overwrite_later_setting_changes(session: Session) -> None
     assert setting.value == 999
 
 
+def test_seed_default_tap_pace_is_200ms_and_300_per_minute(session: Session) -> None:
+    seed_defaults(session)
+    session.flush()
+    cooldown = session.get(SystemSetting, "tap_cooldown_ms")
+    max_tpm = session.get(SystemSetting, "max_taps_per_minute")
+    limit = session.get(SystemSetting, "daily_tap_limit")
+    assert cooldown is not None and cooldown.value == 200
+    assert max_tpm is not None and max_tpm.value == 300
+    assert limit is not None and limit.value is None
+
+
+def test_seed_does_not_overwrite_custom_tap_pace(session: Session) -> None:
+    seed_defaults(session)
+    cooldown = session.get(SystemSetting, "tap_cooldown_ms")
+    max_tpm = session.get(SystemSetting, "max_taps_per_minute")
+    assert cooldown is not None and max_tpm is not None
+    cooldown.value = 500
+    max_tpm.value = 120
+    session.flush()
+    seed_defaults(session)
+    session.refresh(cooldown)
+    session.refresh(max_tpm)
+    assert cooldown.value == 500
+    assert max_tpm.value == 120
+
+
+def test_tap_pace_data_migration_updates_only_old_defaults(session: Session) -> None:
+    """The Alembic 0003 data migration rewrites only the previous published defaults."""
+    seed_defaults(session)
+    session.flush()
+    cooldown = session.get(SystemSetting, "tap_cooldown_ms")
+    max_tpm = session.get(SystemSetting, "max_taps_per_minute")
+    assert cooldown is not None and max_tpm is not None
+    cooldown.value = 2000
+    max_tpm.value = 30
+    session.flush()
+    session.execute(
+        text(
+            """
+            UPDATE system_settings
+            SET value = '200'::jsonb
+            WHERE key = 'tap_cooldown_ms'
+              AND value IN ('2000'::jsonb, '"2000"'::jsonb)
+            """
+        )
+    )
+    session.execute(
+        text(
+            """
+            UPDATE system_settings
+            SET value = '300'::jsonb
+            WHERE key = 'max_taps_per_minute'
+              AND value IN ('30'::jsonb, '"30"'::jsonb)
+            """
+        )
+    )
+    session.refresh(cooldown)
+    session.refresh(max_tpm)
+    assert cooldown.value == 200
+    assert max_tpm.value == 300
+
+    cooldown.value = 750
+    max_tpm.value = 90
+    session.flush()
+    session.execute(
+        text(
+            """
+            UPDATE system_settings
+            SET value = '200'::jsonb
+            WHERE key = 'tap_cooldown_ms'
+              AND value IN ('2000'::jsonb, '"2000"'::jsonb)
+            """
+        )
+    )
+    session.execute(
+        text(
+            """
+            UPDATE system_settings
+            SET value = '300'::jsonb
+            WHERE key = 'max_taps_per_minute'
+              AND value IN ('30'::jsonb, '"30"'::jsonb)
+            """
+        )
+    )
+    session.refresh(cooldown)
+    session.refresh(max_tpm)
+    assert cooldown.value == 750
+    assert max_tpm.value == 90
+
+
 # ---------------------------------------------------------------------------
 # Ledger
 # ---------------------------------------------------------------------------

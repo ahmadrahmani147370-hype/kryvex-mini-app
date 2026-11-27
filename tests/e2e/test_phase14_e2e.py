@@ -329,7 +329,7 @@ def test_phase14_full_player_and_admin_journey(http: httpx.Client, base_url: str
     referral_code = player_a["user"]["referral_code"]
     assert referral_code
 
-    # Unlimited slow tap: first tap is accepted, a fast burst returns 429.
+    # Unlimited 0.2s-pace tap: first tap is accepted, a fast burst returns 429.
     first_tap = http.post(
         "/api/v1/taps",
         headers=headers_a,

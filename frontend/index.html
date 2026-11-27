@@ -91,9 +91,9 @@
         <article class="card taps-card">
           <div class="taps-head">
             <span>Tap Pace</span>
-            <strong data-testid="remaining-taps">Unlimited · Slow Pace</strong>
+            <strong data-testid="remaining-taps">Unlimited · 0.2s Pace</strong>
           </div>
-          <p class="muted" data-testid="tap-cooldown" style="margin-top:8px">Ready · 2s cooldown</p>
+          <p class="muted" data-testid="tap-cooldown" style="margin-top:8px">Ready · 0.2s cooldown</p>
           <div
             class="progress"
             id="taps-progress"
@@ -161,12 +161,12 @@
           <h2>Tap-to-Earn</h2>
           <ul class="rules-list">
             <li>Each valid tap earns 1 game point.</li>
-            <li>Unlimited taps at a slow pace (about 1 valid tap every 2 seconds).</li>
+            <li data-testid="tap-pace-rule">Unlimited taps at a 0.2-second pace (up to 300 valid taps per minute).</li>
             <li>Rewards are validated on the server in Phase 5. This screen is a Phase 1 preview.</li>
           </ul>
           <div class="taps-head" style="margin-top:12px">
             <span>Remaining today</span>
-            <strong data-testid="earn-remaining-taps">Unlimited · Slow Pace</strong>
+            <strong data-testid="earn-remaining-taps">Unlimited · 0.2s Pace</strong>
           </div>
         </article>
 

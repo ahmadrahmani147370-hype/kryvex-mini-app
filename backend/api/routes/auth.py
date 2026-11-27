@@ -42,12 +42,12 @@ _DEFAULT_DISCLAIMER = (
 )
 
 # Fallback values used only when a system_settings row has not been seeded yet.
-# They match the published product rules, including unlimited slow taps.
+# They match the published product rules, including unlimited taps at a 0.2-second pace.
 _PUBLIC_CONFIG_DEFAULTS: dict[str, Any] = {
     "tap_reward_points": 1,
     "daily_tap_limit": None,
-    "tap_cooldown_ms": 2000,
-    "max_taps_per_minute": 30,
+    "tap_cooldown_ms": 200,
+    "max_taps_per_minute": 300,
     "hourly_earning_rate": 100,
     "hourly_earning_max_hours": 8,
     "daily_checkin_points": 500,
@@ -191,9 +191,9 @@ def build_public_config(db: Session) -> PublicConfigResponse:
             if "daily_tap_limit" in settings_map
             else _PUBLIC_CONFIG_DEFAULTS["daily_tap_limit"]
         ),
-        tap_cooldown_ms=_as_int(_setting_value(settings_map, "tap_cooldown_ms"), 2000),
+        tap_cooldown_ms=_as_int(_setting_value(settings_map, "tap_cooldown_ms"), 200),
         max_taps_per_minute=_as_int(
-            _setting_value(settings_map, "max_taps_per_minute"), 30
+            _setting_value(settings_map, "max_taps_per_minute"), 300
         ),
         hourly_earn_rate=_as_int(
             _setting_value(settings_map, "hourly_earning_rate"), 100

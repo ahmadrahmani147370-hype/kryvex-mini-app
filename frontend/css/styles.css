@@ -29,8 +29,17 @@
   --nav-h: 72px;
   --radius: 18px;
   --radius-sm: 12px;
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--tg-safe-area-inset-bottom, 0px),
+    var(--tg-content-safe-area-inset-bottom, 0px)
+  );
+  --safe-top: max(
+    env(safe-area-inset-top, 0px),
+    var(--tg-safe-area-inset-top, 0px),
+    var(--tg-content-safe-area-inset-top, 0px)
+  );
+  --app-height: var(--tg-viewport-stable-height, var(--tg-viewport-height, 100dvh));
   --pad-x: 16px;
   --shadow-gold: 0 8px 24px rgba(245, 184, 0, 0.18);
   --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
@@ -50,7 +59,9 @@ html,
 body {
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  height: 100%;
+  height: var(--app-height, 100dvh);
+  overflow: hidden;
   background: #05040a;
   color: var(--text);
   font-family: var(--font-body);
@@ -58,16 +69,18 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
+  touch-action: pan-y;
 }
 
 html {
   height: 100%;
+  height: var(--app-height, 100dvh);
 }
 
 body {
   min-height: 100%;
-  min-height: 100dvh;
+  min-height: var(--app-height, 100dvh);
+  height: var(--app-height, 100dvh);
 }
 
 img,
@@ -82,6 +95,15 @@ button,
 input,
 a {
   font-family: inherit;
+}
+
+/* Keep 1-finger vertical scrolling even when a swipe starts on a control.
+   Only the mascot coin button uses manipulation for snappy taps. */
+button,
+a {
+  touch-action: pan-y;
+}
+input {
   touch-action: manipulation;
 }
 
@@ -96,6 +118,12 @@ button {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+/* 1-finger page scrolling lives on .app-main (pan-y).
+   Only the coin button opts into manipulation to keep taps snappy. */
+.mascot-tap {
+  touch-action: manipulation;
 }
 
 h1,
@@ -114,11 +142,15 @@ h4 {
   position: relative;
   width: 100%;
   max-width: 480px;
-  min-height: 100dvh;
+  height: 100%;
+  height: var(--app-height, 100dvh);
+  max-height: var(--app-height, 100dvh);
+  min-height: 0;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
+  overflow: hidden;
+  touch-action: pan-y;
   background:
     radial-gradient(120% 55% at 50% -8%, rgba(91, 33, 182, 0.5), transparent 62%),
     radial-gradient(90% 40% at 110% 18%, rgba(245, 184, 0, 0.1), transparent 55%),
@@ -251,9 +283,11 @@ h4 {
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
   padding: 8px var(--pad-x) calc(var(--nav-h) + var(--safe-bottom) + 28px);
   scroll-padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px);
-  overscroll-behavior: contain;
 }
 
 .view[hidden] {

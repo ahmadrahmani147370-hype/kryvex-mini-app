@@ -15,8 +15,8 @@ from backend.db.models import SystemSetting
 DEFAULTS: dict[str, Any] = {
     "tap_reward_points": 1,
     "daily_tap_limit": None,
-    "tap_cooldown_ms": 2000,
-    "max_taps_per_minute": 30,
+    "tap_cooldown_ms": 200,
+    "max_taps_per_minute": 300,
     "hourly_earning_rate": 100,
     "hourly_earning_max_hours": 8,
     "daily_checkin_points": 500,
@@ -69,8 +69,8 @@ class GameSettings:
 
 def load_game_settings(session: Session) -> GameSettings:
     settings_map = load_settings_map(session)
-    cooldown = max(0, as_int(_value(settings_map, "tap_cooldown_ms"), 2000))
-    max_per_minute = max(1, as_int(_value(settings_map, "max_taps_per_minute"), 30))
+    cooldown = max(0, as_int(_value(settings_map, "tap_cooldown_ms"), 200))
+    max_per_minute = max(1, as_int(_value(settings_map, "max_taps_per_minute"), 300))
     hourly_rate = max(1, as_int(_value(settings_map, "hourly_earning_rate"), 100))
     max_hours = max(1, as_int(_value(settings_map, "hourly_earning_max_hours"), 8))
     tap_reward = max(1, as_int(_value(settings_map, "tap_reward_points"), 1))

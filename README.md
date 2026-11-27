@@ -10,7 +10,7 @@ KRYVEX is a Telegram Mini App tap-to-earn game. This repository is being built i
 - Phase 2 — GitHub repository and initial push: **complete**
 - Phase 3 — PostgreSQL database schema, Alembic migrations, and real database tests: **complete**
 - Phase 4 — FastAPI backend and Telegram Mini App authentication: **complete**
-- Phase 5 — Tap-to-Earn (unlimited slow pace): **complete**
+- Phase 5 — Tap-to-Earn (unlimited 0.2s pace): **complete**
 - Phase 6 — Automatic hourly earning: **complete**
 - Phase 7 — Daily check-in and tasks: **complete**
 - Phase 8 — Social media tasks and official account URLs: **complete**
@@ -36,7 +36,7 @@ Palette: dark purple (`#140A24`, `#1B0F33`), royal purple (`#5B21B6`, `#7C3AED`)
 
 A complete mobile-first frontend with all main game screens:
 
-- **Home** — mascot tap-to-earn, balance, earning status, daily check-in (500 pts), task shortcuts. The Phase 1 preview still shows a local daily tap counter; Phase 4 public config now uses **unlimited taps at a slow pace** (2-second cooldown, max 30 taps/minute).
+- **Home** — mascot tap-to-earn, balance, earning status, daily check-in (500 pts), task shortcuts. The Phase 1 preview still shows a local daily tap counter; Phase 4 public config now uses **unlimited taps at a 0.2-second pace** (200 ms cooldown, max 300 taps/minute).
 - **Earn** — tap rules and automatic hourly earning (100 pts/hour, 8-hour cap)
 - **Tasks** — daily missions (500–2,000 pt range) and official social task cards for YouTube, X, TikTok, and Telegram (`KRYVEX Bot`)
 - **Friends** — referral UI (link activates once the Telegram bot username is configured in Phase 12)
@@ -189,13 +189,13 @@ The backend never trusts a client-supplied `telegram_id` or `initDataUnsafe`. On
 - CORS allow-list from `CORS_ORIGINS` and security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`)
 - Required secrets (`TELEGRAM_BOT_TOKEN`, `JWT_SECRET_KEY`) are read from the environment and are never hardcoded
 
-### Unlimited slow-tap rule
+### Unlimited 0.2-second tap rule
 
-The published gameplay rule is now **unlimited daily taps at a slow pace**, stored in `system_settings`:
+The published gameplay rule is now **unlimited daily taps at a 0.2-second pace**, stored in `system_settings`:
 
 - `daily_tap_limit`: `null` (unlimited)
-- `tap_cooldown_ms`: `2000`
-- `max_taps_per_minute`: `30`
+- `tap_cooldown_ms`: `200`
+- `max_taps_per_minute`: `300`
 - `tap_reward_points`: `1`
 
 These values are exposed by `GET /api/v1/config/public` and enforced by the Phase 5 tap endpoints.
@@ -240,7 +240,7 @@ Phases 5–8 add the live gameplay endpoints. All of them require a Bearer JWT f
 
 ### Phase 5 — Tap-to-Earn and transaction history
 
-Unlimited daily taps at a slow pace (the 1,000-tap cap is gone unless an admin later sets a positive `daily_tap_limit`).
+Unlimited daily taps at a 0.2-second pace (the 1,000-tap cap is gone unless an admin later sets a positive `daily_tap_limit`).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -250,8 +250,8 @@ Unlimited daily taps at a slow pace (the 1,000-tap cap is gone unless an admin l
 
 Server rules:
 
-- Bursts faster than `tap_cooldown_ms` (default 2,000 ms) return `429` with `Retry-After`
-- Exceeding `max_taps_per_minute` (default 30) returns `429` with `Retry-After`
+- Bursts faster than `tap_cooldown_ms` (default 200 ms) return `429` with `Retry-After`
+- Exceeding `max_taps_per_minute` (default 300) returns `429` with `Retry-After`
 - Duplicate `client_batch_id` values are idempotent (`tap:{user_id}:{client_batch_id}`) and never double-credit
 - Repeated cooldown or rate-limit violations raise `fraud_scores.score` and, at 50 or higher, set `requires_manual_review = true`. Users are **never** auto-banned on this evidence
 
@@ -460,7 +460,7 @@ Phase 9 (Referral system) is the next milestone after Phases 5–8.
 
 ### Live frontend wiring
 
-The Mini App auto-detects the live backend when it is served from the same origin or when `window.KRYVEX_API_BASE_URL` / `?api=` is set, and only enters live mode when Telegram `initData` is present. The Home screen shows **Unlimited · Slow Pace** when `daily_tap_limit` is null. Official social buttons open:
+The Mini App auto-detects the live backend when it is served from the same origin or when `window.KRYVEX_API_BASE_URL` / `?api=` is set, and only enters live mode when Telegram `initData` is present. The Home screen shows **Unlimited · 0.2s Pace** when `daily_tap_limit` is null. Official social buttons open:
 
 - YouTube: https://youtube.com/@kryvexbot
 - X: https://x.com/KRYVEXBOTBOT

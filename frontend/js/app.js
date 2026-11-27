@@ -12,7 +12,7 @@ import {
   SOCIAL_STATUS,
   SOCIAL_STATUS_LABELS,
 } from "./config.js";
-import { haptic, initTelegram } from "./telegram.js";
+import { getInitDataForAuthHeader, haptic, initTelegram } from "./telegram.js";
 import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
 
@@ -26,6 +26,57 @@ let liveSession = null;
 
 function formatInt(n) {
   return Number(n).toLocaleString("en-US");
+}
+
+function formatSecondsLabel(ms) {
+  const seconds = Math.max(0, Number(ms) || 0) / 1000;
+  if (seconds === 0) return "0s";
+  if (Number.isInteger(seconds)) return `${seconds}s`;
+  return `${seconds.toFixed(1).replace(/0+$/, "").replace(/\.$/, "")}s`;
+}
+
+function earningViewModel(snapshot, now = new Date()) {
+  const earning = snapshot && snapshot.earning ? snapshot.earning : { status: "idle" };
+  const startedAt = earning.startedAt || earning.started_at || null;
+  if (!startedAt || earning.status === "idle") {
+    return getEarningSnapshot({ earning: { status: "idle", startedAt: null } }, now);
+  }
+  // Local preview ledger uses camelCase and is computed from CONFIG.
+  if (earning.startedAt && earning.elapsed_seconds == null && earning.accumulated_points == null) {
+    return getEarningSnapshot({ earning: { status: "active", startedAt: earning.startedAt } }, now);
+  }
+  const rate = earning.hourly_rate ?? CONFIG.HOURLY_EARN_RATE;
+  const maxHours = earning.max_hours ?? CONFIG.MAX_EARN_HOURS;
+  const started = new Date(startedAt).getTime();
+  if (Number.isNaN(started)) {
+    return getEarningSnapshot({ earning: { status: "idle", startedAt: null } }, now);
+  }
+  const maxMs = maxHours * 3600000;
+  const elapsedMs = Math.max(0, now.getTime() - started);
+  const cappedMs = Math.min(elapsedMs, maxMs);
+  return {
+    status: "active",
+    startedAt,
+    elapsedMs: cappedMs,
+    rawElapsedMs: elapsedMs,
+    capped: elapsedMs >= maxMs,
+    collectable: Math.floor((cappedMs / 3600000) * rate),
+    maxPoints: rate * maxHours,
+  };
+}
+
+function renderTapPaceCopy() {
+  const cooldown = formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS);
+  const seconds = cooldown.endsWith("s") ? cooldown.slice(0, -1) : cooldown;
+  const maxPerMin = formatInt(CONFIG.MAX_TAPS_PER_MINUTE);
+  const rule = $("[data-testid='tap-pace-rule']");
+  if (rule) {
+    if (CONFIG.DAILY_TAP_LIMIT == null) {
+      rule.textContent = `Unlimited taps at a ${seconds}-second pace (up to ${maxPerMin} valid taps per minute).`;
+    } else {
+      rule.textContent = `Up to ${formatInt(CONFIG.DAILY_TAP_LIMIT)} taps per day at a ${seconds}-second pace (max ${maxPerMin} taps per minute).`;
+    }
+  }
 }
 
 function formatDateTime(iso) {
@@ -114,7 +165,7 @@ function pulseMascot() {
 }
 
 function renderEarning(snapshot) {
-  const earning = getEarningSnapshot(store.getState());
+  const earning = earningViewModel(snapshot);
   const homeStatus = $("[data-testid='home-earning-status']");
   const homeCopy = $("[data-testid='home-earning-copy']");
   const earnStatus = $("[data-testid='earning-status']");
@@ -265,7 +316,7 @@ function escapeHtml(value) {
 
 function tapPaceLabel(snapshot) {
   if (snapshot.remainingTaps === null || snapshot.remainingTaps === undefined) {
-    return "Unlimited · Slow Pace";
+    return `Unlimited · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} Pace`;
   }
   return `${formatInt(snapshot.remainingTaps)} / ${formatInt(CONFIG.DAILY_TAP_LIMIT)}`;
 }
@@ -275,9 +326,9 @@ function renderCooldown() {
   if (!el) return;
   const remaining = Math.max(0, (lastTapAt + CONFIG.TAP_COOLDOWN_MS) - Date.now());
   if (remaining > 0) {
-    el.textContent = `Wait ${(remaining / 1000).toFixed(1)}s · slow pace`;
+    el.textContent = `Wait ${(remaining / 1000).toFixed(1)}s`;
   } else {
-    el.textContent = `Ready · ${Math.round(CONFIG.TAP_COOLDOWN_MS / 1000)}s cooldown`;
+    el.textContent = `Ready · ${formatSecondsLabel(CONFIG.TAP_COOLDOWN_MS)} cooldown`;
   }
 }
 
@@ -325,6 +376,7 @@ function render(snapshot) {
   const rankPoints = $("[data-testid='user-rank-points']");
   if (rankPoints) rankPoints.textContent = `${formatInt(snapshot.balance)} pts`;
 
+  renderTapPaceCopy();
   renderEarning(snapshot);
   renderDailyTasks(snapshot);
   renderProfile(snapshot);
@@ -429,12 +481,32 @@ function handleSocialClaim() {
   store.assertSocialUnverified();
 }
 
-function handleStartSession() {
+async function handleStartSession() {
   if (liveSession) {
-    api.startEarning().then(() => refreshLive()).then(() => {
+    const startBtn = $("#start-session-btn");
+    if (startBtn) startBtn.disabled = true;
+    try {
+      const started = await api.startEarning();
+      liveSession.earning = started;
+      render(liveSnapshot());
+      await refreshLive();
       haptic("success");
       toast("8-hour earning session started.", "success");
-    }).catch((err) => toast(err.message || "Could not start the session.", "warning"));
+    } catch (err) {
+      if (err.status === 409) {
+        try {
+          await refreshLive();
+        } catch {
+          /* still show a clear status if refresh fails */
+        }
+        haptic("success");
+        toast("Your earning session is already active.", "success");
+        return;
+      }
+      if (startBtn) startBtn.disabled = false;
+      haptic("warning");
+      toast(err.message || "Could not start the session.", "warning");
+    }
     return;
   }
   const result = store.startEarningSession();
@@ -447,12 +519,20 @@ function handleStartSession() {
   renderEarning(store.getSnapshot());
 }
 
-function handleCollectSession() {
+async function handleCollectSession() {
   if (liveSession) {
-    api.collectEarning().then((result) => refreshLive().then(() => {
+    const collectBtn = $("#collect-session-btn");
+    if (collectBtn) collectBtn.disabled = true;
+    try {
+      const result = await api.collectEarning();
+      await refreshLive();
       haptic("success");
       toast(`Collected ${formatInt(result.points_collected)} points from hourly earning.`, "success");
-    })).catch((err) => toast(err.message || "Nothing to collect yet.", "warning"));
+    } catch (err) {
+      if (collectBtn) collectBtn.disabled = false;
+      haptic("warning");
+      toast(err.message || "Nothing to collect yet.", "warning");
+    }
     return;
   }
   const result = store.collectEarningSession();
@@ -575,7 +655,8 @@ function bindEvents() {
 function startEarningClock() {
   if (earningTimer) window.clearInterval(earningTimer);
   earningTimer = window.setInterval(() => {
-    renderEarning(store.getSnapshot());
+    if (liveSession) renderEarning(liveSnapshot());
+    else renderEarning(store.getSnapshot());
   }, 1000);
 }
 
@@ -589,6 +670,8 @@ function applyPublicConfig(config) {
   if ("max_earn_hours" in config) CONFIG.MAX_EARN_HOURS = config.max_earn_hours;
   if ("daily_checkin_reward" in config) CONFIG.DAILY_CHECKIN_REWARD = config.daily_checkin_reward;
   if ("referral_reward" in config) CONFIG.REFERRAL_REWARD = config.referral_reward;
+  renderTapPaceCopy();
+  renderCooldown();
 }
 
 function liveSnapshot() {
@@ -746,6 +829,9 @@ async function boot() {
     console.warn("Live backend unavailable, staying in Local Preview Mode.", err);
     liveSession = null;
     render(store.getSnapshot());
+    if (getInitDataForAuthHeader()) {
+      toast(err.message || "Live login failed. You can still preview locally.", "warning");
+    }
   }
 
   startEarningClock();

@@ -9,6 +9,39 @@
 const THEME_BG = "#090714";
 const THEME_HEADER = "#090714";
 
+
+function cssPx(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n}px` : null;
+}
+
+/**
+ * Keep the Mini App shell sized to Telegram's viewport and safe-area insets.
+ * Recent Telegram clients also inject --tg-* CSS variables; we mirror them
+ * from the SDK so expand / orientation changes stay in sync.
+ */
+export function syncTelegramViewport(wa = getWebApp()) {
+  const root = document.documentElement;
+  if (!root) return;
+  try {
+    const target = wa || {};
+    const stable = cssPx(target.viewportStableHeight) || cssPx(target.viewportHeight);
+    const full = cssPx(target.viewportHeight);
+    if (stable) root.style.setProperty("--tg-viewport-stable-height", stable);
+    if (full) root.style.setProperty("--tg-viewport-height", full);
+    const inset = target.safeAreaInset || {};
+    const content = target.contentSafeAreaInset || {};
+    for (const side of ["top", "bottom", "left", "right"]) {
+      const safe = cssPx(inset[side]);
+      const contentSafe = cssPx(content[side]);
+      if (safe) root.style.setProperty(`--tg-safe-area-inset-${side}`, safe);
+      if (contentSafe) root.style.setProperty(`--tg-content-safe-area-inset-${side}`, contentSafe);
+    }
+  } catch {
+    /* viewport metrics are best-effort */
+  }
+}
+
 export function getWebApp() {
   return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 }
@@ -55,6 +88,18 @@ export function initTelegram() {
 
   try {
     if (typeof wa.disableVerticalSwipes === "function") wa.disableVerticalSwipes();
+    if ("isVerticalSwipesEnabled" in wa) wa.isVerticalSwipesEnabled = false;
+  } catch {
+    /* optional: older Telegram clients may not support this */
+  }
+
+  try {
+    syncTelegramViewport(wa);
+    if (typeof wa.onEvent === "function") {
+      wa.onEvent("viewportChanged", () => syncTelegramViewport(wa));
+      wa.onEvent("safeAreaChanged", () => syncTelegramViewport(wa));
+      wa.onEvent("contentSafeAreaChanged", () => syncTelegramViewport(wa));
+    }
   } catch {
     /* optional */
   }

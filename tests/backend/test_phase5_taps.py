@@ -42,7 +42,7 @@ def test_taps_require_authentication(client: TestClient) -> None:
     assert client.get(TX_URL).status_code == 401
 
 
-def test_unlimited_slow_taps_credit_balance_and_history(
+def test_unlimited_paced_taps_credit_balance_and_history(
     client: TestClient,
     db_session: Session,
     player: dict,
@@ -60,8 +60,8 @@ def test_unlimited_slow_taps_credit_balance_and_history(
     assert body["taps_today"] == 0
     assert body["daily_tap_limit"] is None
     assert body["tap_reward"] == 1
-    assert body["tap_cooldown_ms"] == 2000
-    assert body["max_taps_per_minute"] == 30
+    assert body["tap_cooldown_ms"] == 200
+    assert body["max_taps_per_minute"] == 300
     assert body["remaining_cooldown_ms"] == 0
 
     first = client.post(
@@ -99,6 +99,32 @@ def test_unlimited_slow_taps_credit_balance_and_history(
     ).scalars().all()
     assert len(txs) == 2
     assert all(row.amount == 1 for row in txs)
+
+
+def test_tap_after_200ms_cooldown_is_accepted(
+    client: TestClient,
+    db_session: Session,
+    player: dict,
+    restore_system_settings: None,
+) -> None:
+    _seed(db_session)
+    headers = player["headers"]
+    user_id = player["user"].id
+    first = client.post(
+        TAPS_URL, headers=headers, json={"tap_count": 1, "client_batch_id": _batch()}
+    )
+    assert first.status_code == 200, first.text
+    # A little over the 200 ms default so clock/ceil rounding cannot reject a legal tap.
+    _backdate_last_tap(db_session, user_id, seconds=0.25)
+    second = client.post(
+        TAPS_URL, headers=headers, json={"tap_count": 1, "client_batch_id": _batch()}
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["accepted"] is True
+    assert second.json()["current_points"] == 2
+    db_session.expire_all()
+    fraud = db_session.execute(select(FraudScore).where(FraudScore.user_id == user_id)).scalar_one()
+    assert fraud.score == 0
 
 
 def test_cooldown_returns_429_with_retry_after(

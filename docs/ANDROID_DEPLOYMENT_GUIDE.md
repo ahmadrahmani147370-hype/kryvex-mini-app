@@ -174,7 +174,7 @@ What you can do there:
 
 - **Analytics** — total users, points distributed, daily/weekly active users, referral counts, and social task completions.
 - **Users** — search players, open a profile, and **ban** or **suspend** an account (or restore it to active). Every change is written to the immutable audit log.
-- **Game settings** — adjust the unlimited slow-tap pace (`tap_cooldown_ms`, `max_taps_per_minute`), tap reward, hourly earning rate, daily check-in reward, and referral rules. Changes apply on the server immediately.
+- **Game settings** — adjust the unlimited 0.2s tap pace (`tap_cooldown_ms`, `max_taps_per_minute`), tap reward, hourly earning rate, daily check-in reward, and referral rules. Changes apply on the server immediately.
 - **Social verifications** — review YouTube, X, and TikTok submissions. Approve or reject them. Players cannot self-verify those platforms, and they cannot claim points until you approve. The Telegram task can auto-verify from a recorded `/start` or official `getChatMember` check when configured.
 - **Transactions** — browse the ledger and **export a CSV** report.
 - **Audit logs** — read the immutable record of admin actions. Those rows cannot be edited or deleted.

@@ -28,16 +28,19 @@ DEFAULT_SYSTEM_SETTINGS: list[dict] = [
     },
     {
         "key": "tap_cooldown_ms",
-        "value": 2000,
+        "value": 200,
         "description": (
             "Minimum interval between valid taps, in milliseconds. "
-            "Used to keep unlimited tapping on a slow, anti-automation pace."
+            "Default is 200 ms (0.2 seconds) so regular tapping is not delayed."
         ),
     },
     {
         "key": "max_taps_per_minute",
-        "value": 30,
-        "description": "Maximum valid taps accepted in any rolling 60-second window.",
+        "value": 300,
+        "description": (
+            "Maximum valid taps accepted in any rolling 60-second window. "
+            "Default is 300 so a steady 0.2-second pace is never rate-limited."
+        ),
     },
     {
         "key": "tap_reward_points",

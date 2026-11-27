@@ -23,6 +23,9 @@ html, body {
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   background: #05040a;
   color: var(--text);
   font-family: var(--font-body);
@@ -32,6 +35,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 body { min-height: 100dvh; }
+button, input, select, textarea, a { touch-action: manipulation; }
 img, svg { max-width: 100%; display: block; }
 button, input, select, textarea { font: inherit; color: inherit; }
 code { color: var(--gold-2); word-break: break-word; }
