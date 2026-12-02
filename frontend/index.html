@@ -260,6 +260,20 @@
             Session timing uses server time, so closing the app does not stop or speed up earning.
           </p>
         </article>
+
+        <article class="card" data-testid="shop-card" id="shop-card">
+          <div class="status-row">
+            <h2 class="status-title">Boost Shop</h2>
+            <span class="status-pill status-idle" data-shop-status>Loading</span>
+          </div>
+          <p class="muted" data-shop-intro>Pay with TON to speed up your game. Boosts are optional.</p>
+          <div class="shop-wallet" data-shop-wallet hidden>
+            <button type="button" class="btn btn-secondary" data-shop-connect data-testid="shop-connect">Connect TON wallet</button>
+            <p class="note" data-shop-wallet-note hidden></p>
+          </div>
+          <div class="shop-products" data-shop-products></div>
+          <p class="note" data-shop-note>Payments are made on-chain with TON Connect. Your wallet shows the exact amount before you confirm. Purchases are final.</p>
+        </article>
       </section>
 
       <!-- ======================== TASKS ======================== -->
@@ -630,6 +644,7 @@
             <dl>
               <div class="kv"><dt>Username</dt><dd data-testid="profile-username">Local Preview</dd></div>
               <div class="kv"><dt>Telegram ID</dt><dd data-testid="profile-id">Local Preview</dd></div>
+              <div class="kv" data-pro-row hidden><dt>KRYVEX Pro</dt><dd><span class="pro-badge" data-testid="profile-pro">PRO</span></dd></div>
             </dl>
           </div>
           <div class="profile-block">

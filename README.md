@@ -656,3 +656,32 @@ node tests/frontend/test_tap_live_e2e.mjs            # headless Chrome against t
 
 Migration `0006_taps_user_created_index` only adds an index on `taps (user_id, created_at)`
 for the per-minute rate check (no data is changed).
+
+## TON in-app purchases (Boost Shop)
+
+Players connect a TON wallet with [TON Connect](https://docs.ton.org/ecosystem/ton-connect/overview)
+(`@tonconnect/ui` loaded lazily from a pinned, SRI-protected CDN URL; the app serves
+`/tonconnect-manifest.json` itself) and pay for optional boosts in TON. The server only
+*receives* TON: no private key or paid service is involved.
+
+| Product | Code | Price | Effect |
+| --- | --- | --- | --- |
+| Instant Energy Refill | `energy_refill` | 0.1 TON | Energy to maximum immediately |
+| 2x Auto-Earn Boost | `double_earn` | 0.3 TON | Doubles auto-earn for one 8-hour session (applied to the running session, otherwise the next one) |
+| Streak Shield | `streak_shield` | 0.2 TON | Keeps the daily check-in streak if up to 3 days were missed; used automatically, once |
+| KRYVEX Pro (30 days) | `pro_monthly` | 1 TON | PRO badge (profile + leaderboard), 2x auto-earn, energy refills 2x faster; buying again extends the expiry; no auto-charge |
+
+Prices are constants in `backend/services/ton_shop.py` (`PRODUCTS`). 2x boosts never stack
+(Pro and the paid boost both double the rate once per session; a queued boost waits).
+
+Flow: `POST /api/v1/ton/orders` creates an order with a unique comment (`kvx-...`) ->
+the wallet sends the amount to `TON_RECEIVER_ADDRESS` with that comment ->
+`POST /api/v1/ton/orders/{id}/verify` reads the receiver's recent incoming transfers from the free
+public toncenter API and matches receiver + amount (>= price) + comment on a successful,
+non-bounced transfer. The first match marks the order paid (unique `tx_hash`) and grants it
+exactly once. Other endpoints: `GET /api/v1/ton/config` (public), `GET /api/v1/ton/orders`.
+
+Environment variables (all optional): `TON_RECEIVER_ADDRESS` (public address, user-friendly or raw;
+unset = shop shows "coming soon"), `TON_NETWORK` (`mainnet` default, or `testnet`),
+`TONCENTER_API_KEY` (optional, only raises the rate limit), `TONCENTER_BASE_URL`.
+Tests: `tests/backend/test_ton_shop.py` and `tests/frontend/test_ton_shop_e2e.mjs`.

@@ -142,7 +142,7 @@ def _energy_fields(user: User, settings: GameSettings, state: EnergyState, now: 
         "current_energy": state.current_energy,
         "max_energy": state.max_energy,
         "energy_per_tap": settings.energy_per_tap,
-        "energy_regen_seconds": settings.energy_regen_seconds,
+        "energy_regen_seconds": state.regen_seconds,
         "seconds_to_next_energy": state.seconds_to_next_energy,
         "seconds_to_full_energy": state.seconds_to_full_energy,
         "tapping_enabled": settings.tapping_enabled,
@@ -314,7 +314,7 @@ def submit_taps(
         "current_energy": state.current_energy,
         "max_energy": state.max_energy,
         "energy_per_tap": settings.energy_per_tap,
-        "energy_regen_seconds": settings.energy_regen_seconds,
+        "energy_regen_seconds": state.regen_seconds,
         "seconds_to_next_energy": state.seconds_to_next_energy,
         "seconds_to_full_energy": state.seconds_to_full_energy,
     }

@@ -13,6 +13,7 @@ from backend.api.deps import get_current_user, get_db, get_user_balance
 from backend.api.schemas import EarningCollectResponse, EarningStatusResponse
 from backend.db.ledger import credit_user_points
 from backend.services.referrals import maybe_evaluate_referral_for_user
+from backend.services.ton_shop import apply_session_boosts
 from backend.db.models import EarningSession, User
 from backend.services.game_settings import load_game_settings
 
@@ -135,6 +136,9 @@ def start_earning_session(
             status_code=status.HTTP_409_CONFLICT,
             detail="An active earning session already exists.",
         ) from exc
+
+    # KRYVEX Pro or a paid 2x boost (TON shop) doubles this new session's rate.
+    apply_session_boosts(db, current_user, session_row)
 
     maybe_evaluate_referral_for_user(db, current_user.id)
     return _public_status(

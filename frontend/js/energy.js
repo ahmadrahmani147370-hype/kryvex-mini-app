@@ -15,7 +15,7 @@
  */
 export function projectEnergy(base, elapsedMs) {
   const max = Math.max(1, Number(base.max) || 1);
-  const regen = Math.max(1, Number(base.regenSeconds) || 1);
+  const regen = Math.max(0.1, Number(base.regenSeconds) || 1);
   const current = Math.min(max, Math.max(0, Math.floor(Number(base.current) || 0)));
   if (current >= max) {
     return { current: max, max, regenSeconds: regen, secondsToNext: 0, secondsToFull: 0 };

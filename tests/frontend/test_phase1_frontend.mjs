@@ -871,6 +871,7 @@ async function main() {
         if (route.startsWith("/leaderboard")) return json(req, 200, { entries: [], current_user_rank: null });
         if (route === "/profile") return json(req, 200, { task_history: [] });
         if (route === "/achievements") return json(req, 200, { items: [], unlocked_count: 0, claimed_count: 0, total_count: 0, claimable_points: 0 });
+        if (route === "/ton/config") return json(req, 200, { enabled: false, network: "mainnet", manifest_path: "/tonconnect-manifest.json", twa_return_url: null, products: [{ code: "energy_refill", title: "Instant Energy Refill", description: "Refills your tap energy.", price_ton: "0.1", price_nano: 100000000 }] });
         if (route === "/boss/current") return json(req, 200, bossView());
         if (route.startsWith("/boss/") && route.endsWith("/attack") && req.method() === "POST") {
           const body = JSON.parse(req.postData() || "{}");

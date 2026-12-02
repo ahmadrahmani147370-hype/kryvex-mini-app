@@ -25,6 +25,7 @@ from backend.db.models import (
     User,
 )
 from backend.api.routes.leaderboard import user_rank
+from backend.services.energy import is_pro_active
 from backend.services.achievements import ACHIEVEMENTS, claimed_codes, user_metrics
 from backend.services.referrals import referrer_stats
 
@@ -138,4 +139,6 @@ def get_profile(
         checkin_history=checkin_history,
         task_history=history,
         created_at=current_user.created_at,
+        is_pro=is_pro_active(current_user, now),
+        pro_until=current_user.pro_until if is_pro_active(current_user, now) else None,
     )

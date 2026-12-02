@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = ""
     RATE_LIMIT_AUTH_PER_MINUTE: int = Field(default=20, ge=1)
     RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE: int = Field(default=10, ge=1)
+    # TON in-app purchases (all optional). Leave TON_RECEIVER_ADDRESS empty and
+    # the shop simply shows "coming soon". The receiver address is public (not a
+    # secret); TONCENTER_API_KEY is optional and only raises toncenter rate limits.
+    TON_RECEIVER_ADDRESS: str = ""
+    TON_NETWORK: str = "mainnet"  # "mainnet" or "testnet"
+    TONCENTER_API_KEY: str = ""
+    TONCENTER_BASE_URL: str = ""  # override; default depends on TON_NETWORK
 
     def require_telegram_bot_token(self) -> str:
         token = (self.TELEGRAM_BOT_TOKEN or "").strip()
@@ -88,6 +95,21 @@ class Settings(BaseSettings):
                 "before accepting Telegram bot updates."
             )
         return secret
+
+    def ton_receiver_address(self) -> str | None:
+        raw = (self.TON_RECEIVER_ADDRESS or "").strip()
+        return raw or None
+
+    def ton_network(self) -> str:
+        return "testnet" if (self.TON_NETWORK or "").strip().lower() == "testnet" else "mainnet"
+
+    def toncenter_base_url(self) -> str:
+        override = (self.TONCENTER_BASE_URL or "").strip().rstrip("/")
+        if override:
+            return override
+        if self.ton_network() == "testnet":
+            return "https://testnet.toncenter.com"
+        return "https://toncenter.com"
 
     @property
     def cors_origin_list(self) -> list[str]:

@@ -6,12 +6,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import false, func, select
 from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db
 from backend.api.schemas import CurrentUserRank, LeaderboardEntry, LeaderboardResponse
 from backend.db.models import Balance, Transaction, User
+from backend.services.energy import is_pro_active
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
 
@@ -45,6 +46,7 @@ def _points_subquery(period: str, now: datetime):
                 func.coalesce(Balance.total_earned, 0).label("points"),
                 User.username.label("username"),
                 User.first_name.label("first_name"),
+                func.coalesce(User.pro_until > now, false()).label("is_pro"),
             )
             .join(Balance, Balance.user_id == User.id)
             .where(User.status == "active")
@@ -71,6 +73,7 @@ def _points_subquery(period: str, now: datetime):
             func.coalesce(earned.c.points, 0).label("points"),
             User.username.label("username"),
             User.first_name.label("first_name"),
+            func.coalesce(User.pro_until > now, false()).label("is_pro"),
         )
         .outerjoin(earned, earned.c.user_id == User.id)
         .where(User.status == "active")
@@ -78,15 +81,23 @@ def _points_subquery(period: str, now: datetime):
     )
 
 
-def leaderboard_top(db: Session, period: str, now: datetime, limit: int) -> list[tuple[int, int, str | None, str | None]]:
+def leaderboard_top(
+    db: Session, period: str, now: datetime, limit: int
+) -> list[tuple[int, int, str | None, str | None, bool]]:
     board = _points_subquery(period, now)
     stmt = (
-        select(board.c.user_id, board.c.points, board.c.username, board.c.first_name)
+        select(
+            board.c.user_id,
+            board.c.points,
+            board.c.username,
+            board.c.first_name,
+            board.c.is_pro,
+        )
         .where(board.c.points > 0)
         .order_by(board.c.points.desc(), board.c.user_id.asc())
         .limit(limit)
     )
-    return [(int(r[0]), int(r[1] or 0), r[2], r[3]) for r in db.execute(stmt).all()]
+    return [(int(r[0]), int(r[1] or 0), r[2], r[3], bool(r[4])) for r in db.execute(stmt).all()]
 
 
 def user_rank(db: Session, period: str, now: datetime, user_id: int) -> tuple[int, int]:
@@ -136,6 +147,7 @@ def get_leaderboard(
             username=row[2],
             first_name=row[3],
             points=row[1],
+            is_pro=row[4],
         )
         for index, row in enumerate(top, start=1)
     ]
@@ -146,6 +158,7 @@ def get_leaderboard(
             rank=rank,
             points=points,
             username=current_user.username,
+            is_pro=is_pro_active(current_user, now),
         ),
         entries=entries,
     )

@@ -160,6 +160,18 @@ export const api = {
   claimAchievement(code) {
     return request(`/achievements/${encodeURIComponent(code)}/claim`, { method: "POST", body: {} });
   },
+  tonConfig() {
+    return request("/ton/config", { auth: false });
+  },
+  tonOrders() {
+    return request("/ton/orders");
+  },
+  createTonOrder(productCode) {
+    return request("/ton/orders", { method: "POST", body: { product_code: productCode } });
+  },
+  verifyTonOrder(orderId) {
+    return request(`/ton/orders/${encodeURIComponent(orderId)}/verify`, { method: "POST", body: {}, timeoutMs: 30000 });
+  },
   baseUrl() {
     return apiBaseUrl || "";
   },
