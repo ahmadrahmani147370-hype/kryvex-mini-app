@@ -518,6 +518,19 @@ Phase 14 adds `tests/e2e/test_phase14_e2e.py`, which starts a real local uvicorn
 - Create the Neon or Supabase database and the Render service using the Android guide
 - After those steps, the live Mini App URL will be `https://<YOUR-RENDER-URL>` and the Admin Dashboard will be `https://<YOUR-RENDER-URL>/admin`
 
+## Public advertisement page
+
+A standalone, mobile-first promotional landing page is served at:
+
+https://kryvex-mini-app.onrender.com/promo
+
+It is static HTML/CSS under `frontend/promo/` and does not change the Mini App (`/`) or the Admin Dashboard (`/admin/`). The primary call to action opens the official Telegram channel `https://t.me/KRYVEX147` until the official bot username is provided. The page states clearly that KRYVEX points are in-app points, not cryptocurrency, and have no guaranteed cash value.
+
+```bash
+node tests/frontend/test_promo_page.mjs
+pytest -q tests/backend/test_promo_page.py
+```
+
 ## Global Multiplayer Boss Battle
 
 Every KRYVEX player attacks **one shared Boss HP pool**. Only **one Boss can be active at a time**. PostgreSQL enforces this with the partial unique index `uq_bosses_single_active`. A Boss is in one of these states: `upcoming`, `active`, `defeated`, `expired` or `stopped`.

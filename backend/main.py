@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
 from starlette.responses import Response
@@ -110,6 +111,17 @@ def create_app() -> FastAPI:
 
     admin_dir = PROJECT_ROOT / "admin"
     frontend_dir = PROJECT_ROOT / "frontend"
+    promo_index = frontend_dir / "promo" / "index.html"
+
+    # Serve /promo and /promo/ as 200 HTML so Telegram/X/WhatsApp link
+    # previews do not depend on the StaticFiles trailing-slash redirect.
+    # CSS, og.png and other promo assets are still served by the frontend mount.
+    if promo_index.is_file():
+        @app.get("/promo", include_in_schema=False)
+        @app.get("/promo/", include_in_schema=False)
+        async def promo_landing_page() -> FileResponse:
+            return FileResponse(promo_index, media_type="text/html; charset=utf-8")
+
     if admin_dir.is_dir():
         app.mount("/admin", StaticFiles(directory=admin_dir, html=True), name="admin")
     if frontend_dir.is_dir():

@@ -283,6 +283,20 @@ def test_static_frontend_admin_and_health(http: httpx.Client) -> None:
     assert admin_mascot.status_code == 200, admin_mascot.text
     assert admin_mascot.content[:3] == b"\xff\xd8\xff"
 
+    promo = http.get("/promo", follow_redirects=True)
+    assert promo.status_code == 200, promo.text
+    assert "text/html" in promo.headers.get("content-type", "")
+    assert "Play on Telegram" in promo.text
+    assert "https://t.me/KRYVEX147" in promo.text
+    assert "in-app points, not cryptocurrency" in promo.text
+
+    promo_css = http.get("/promo/styles.css")
+    assert promo_css.status_code == 200, promo_css.text
+
+    promo_og = http.get("/promo/og.png")
+    assert promo_og.status_code == 200
+    assert promo_og.content[:8] == b"\x89PNG\r\n\x1a\n"
+
     health = http.get("/api/v1/health")
     assert health.status_code == 200, health.text
     body = health.json()
