@@ -18,7 +18,6 @@ COPY bot/ bot/
 COPY migrations/ migrations/
 COPY frontend/ frontend/
 COPY admin/ admin/
-COPY assets/ assets/
 COPY alembic.ini .
 COPY docker-entrypoint.sh .
 

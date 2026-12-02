@@ -16,4 +16,8 @@ fi
 
 port="${PORT:-8000}"
 echo "KRYVEX: starting API on 0.0.0.0:${port}"
-exec uvicorn backend.main:app --host 0.0.0.0 --port "${port}"
+# Render terminates TLS at its proxy, so request.client.host is the proxy's
+# address unless the X-Forwarded-For header is honoured. Without this every
+# player shared one per-IP auth rate-limit bucket (20/min for everyone).
+exec uvicorn backend.main:app --host 0.0.0.0 --port "${port}" \
+  --proxy-headers --forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-*}"

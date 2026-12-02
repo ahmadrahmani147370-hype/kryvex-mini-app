@@ -188,11 +188,13 @@ def test_deployment_artifacts_and_idempotent_admin() -> None:
         "migrations/",
         "frontend/",
         "admin/",
-        "assets/",
         "alembic.ini",
         "docker-entrypoint.sh",
     ):
         assert fragment in dockerfile
+    # The unused root assets/ duplicate was removed; images ship with frontend/ and admin/.
+    assert "COPY assets/" not in dockerfile
+    assert "--proxy-headers" in (ROOT / "docker-entrypoint.sh").read_text()
 
     entrypoint = ROOT / "docker-entrypoint.sh"
     assert entrypoint.stat().st_mode & 0o111, "docker-entrypoint.sh must be executable"

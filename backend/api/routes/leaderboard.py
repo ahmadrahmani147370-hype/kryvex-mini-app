@@ -31,24 +31,25 @@ def _period_start(period: str, now: datetime) -> datetime | None:
     return now - timedelta(days=7)
 
 
-def _ranked_rows(db: Session, period: str, now: datetime) -> list[tuple[int, int, str | None, str | None, int]]:
-    """Return (user_id, points, username, first_name) ordered by points desc, id asc."""
+def _points_subquery(period: str, now: datetime):
+    """One row per active user: (user_id, points, username, first_name).
+
+    Ranking is done in PostgreSQL. The old version loaded every user into
+    Python on each request, which gets slow (and memory hungry on the free
+    tier) as soon as the player count grows.
+    """
     if period == "all_time":
-        stmt = (
+        return (
             select(
-                User.id,
-                Balance.total_earned,
-                User.username,
-                User.first_name,
+                User.id.label("user_id"),
+                func.coalesce(Balance.total_earned, 0).label("points"),
+                User.username.label("username"),
+                User.first_name.label("first_name"),
             )
             .join(Balance, Balance.user_id == User.id)
             .where(User.status == "active")
-            .order_by(Balance.total_earned.desc(), User.id.asc())
+            .subquery()
         )
-        return [
-            (int(row[0]), int(row[1] or 0), row[2], row[3], int(row[1] or 0))
-            for row in db.execute(stmt).all()
-        ]
 
     start = _period_start(period, now)
     earned = (
@@ -64,23 +65,47 @@ def _ranked_rows(db: Session, period: str, now: datetime) -> list[tuple[int, int
         .group_by(Transaction.user_id)
         .subquery()
     )
-    stmt = (
-        select(User.id, func.coalesce(earned.c.points, 0), User.username, User.first_name)
+    return (
+        select(
+            User.id.label("user_id"),
+            func.coalesce(earned.c.points, 0).label("points"),
+            User.username.label("username"),
+            User.first_name.label("first_name"),
+        )
         .outerjoin(earned, earned.c.user_id == User.id)
         .where(User.status == "active")
-        .order_by(func.coalesce(earned.c.points, 0).desc(), User.id.asc())
+        .subquery()
     )
-    return [
-        (int(row[0]), int(row[1] or 0), row[2], row[3], int(row[1] or 0))
-        for row in db.execute(stmt).all()
-    ]
 
 
-def _rank_for(rows: list[tuple], user_id: int) -> tuple[int | None, int]:
-    for index, row in enumerate(rows, start=1):
-        if row[0] == user_id:
-            return index, row[1]
-    return None, 0
+def leaderboard_top(db: Session, period: str, now: datetime, limit: int) -> list[tuple[int, int, str | None, str | None]]:
+    board = _points_subquery(period, now)
+    stmt = (
+        select(board.c.user_id, board.c.points, board.c.username, board.c.first_name)
+        .where(board.c.points > 0)
+        .order_by(board.c.points.desc(), board.c.user_id.asc())
+        .limit(limit)
+    )
+    return [(int(r[0]), int(r[1] or 0), r[2], r[3]) for r in db.execute(stmt).all()]
+
+
+def user_rank(db: Session, period: str, now: datetime, user_id: int) -> tuple[int, int]:
+    """Return (rank, points) of one user among all active users (zeros included)."""
+    board = _points_subquery(period, now)
+    mine = db.execute(select(board.c.points).where(board.c.user_id == user_id)).scalar_one_or_none()
+    if mine is None:
+        total = db.execute(select(func.count()).select_from(board)).scalar_one()
+        return int(total) + 1, 0
+    mine = int(mine or 0)
+    ahead = db.execute(
+        select(func.count())
+        .select_from(board)
+        .where(
+            (board.c.points > mine)
+            | ((board.c.points == mine) & (board.c.user_id < user_id))
+        )
+    ).scalar_one()
+    return int(ahead) + 1, mine
 
 
 @router.get("", response_model=LeaderboardResponse)
@@ -101,10 +126,9 @@ def get_leaderboard(
     else:
         now = now.astimezone(timezone.utc)
 
-    rows = _ranked_rows(db, period, now)
-    # Hide zero-point users from the published board, but still rank the current user
-    # against the full ordered set of active users (including zeros).
-    published = [row for row in rows if row[1] > 0]
+    # Zero-point users are hidden from the published board, but the current
+    # user is still ranked against every active user (including zeros).
+    top = leaderboard_top(db, period, now, limit)
     entries = [
         LeaderboardEntry(
             rank=index,
@@ -113,12 +137,9 @@ def get_leaderboard(
             first_name=row[3],
             points=row[1],
         )
-        for index, row in enumerate(published[:limit], start=1)
+        for index, row in enumerate(top, start=1)
     ]
-    rank, points = _rank_for(rows, current_user.id)
-    if rank is None:
-        rank = len(rows) + 1
-        points = 0
+    rank, points = user_rank(db, period, now, current_user.id)
     return LeaderboardResponse(
         period=period,
         current_user_rank=CurrentUserRank(

@@ -30,7 +30,7 @@ from backend.db.ledger import credit_user_points
 from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import Balance, Tap, Transaction, User
 from backend.services.fraud import record_rate_violation
-from backend.services.energy import EnergyState, apply_energy_state, compute_energy, energy_for_user
+from backend.services.energy import EnergyState, apply_energy_state, energy_for_user
 from backend.services.game_settings import GameSettings, load_game_settings
 
 router = APIRouter(prefix="/taps", tags=["taps"])

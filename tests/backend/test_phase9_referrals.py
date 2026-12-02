@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.core.security import create_access_token
-from backend.db.ledger import credit_user_points
 from backend.db.models import Balance, FraudScore, Referral, Tap, Transaction, User
 from backend.services.referrals import attribute_referral, evaluate_referral_qualification
 from tests.backend.conftest import auth_header

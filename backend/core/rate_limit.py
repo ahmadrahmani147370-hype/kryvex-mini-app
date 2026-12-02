@@ -11,8 +11,12 @@ from fastapi import HTTPException, Request
 class SlidingWindowRateLimiter:
     """Tracks hits per key over a rolling window and returns retry-after seconds."""
 
+    # Drop idle keys every N checks so the per-IP dict cannot grow forever.
+    _PRUNE_EVERY = 1000
+
     def __init__(self) -> None:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._checks = 0
 
     def reset(self) -> None:
         """Clear all recorded hits. Used by tests to isolate rate-limit cases."""
@@ -22,6 +26,9 @@ class SlidingWindowRateLimiter:
         """Record a hit. Return Retry-After seconds when the limit is exceeded."""
         now = monotonic()
         window_start = now - window_seconds
+        self._checks += 1
+        if self._checks % self._PRUNE_EVERY == 0:
+            self._prune(window_start)
         bucket = self._hits[key]
         while bucket and bucket[0] <= window_start:
             bucket.popleft()
@@ -30,6 +37,10 @@ class SlidingWindowRateLimiter:
             return max(retry_after, 1)
         bucket.append(now)
         return None
+
+    def _prune(self, window_start: float) -> None:
+        for stale_key in [k for k, b in self._hits.items() if not b or b[-1] <= window_start]:
+            self._hits.pop(stale_key, None)
 
 
 auth_rate_limiter = SlidingWindowRateLimiter()

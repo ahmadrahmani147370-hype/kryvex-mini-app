@@ -27,8 +27,8 @@ The application is ready to deploy from an Android phone browser. There is **no 
 
 The official KRYVEX mascot is used everywhere as the game character:
 
-- `assets/kryvex-mascot.jpg`
-- `frontend/assets/kryvex-mascot.jpg`
+- `frontend/assets/kryvex-mascot.jpg` (Mini App and promo page)
+- `admin/assets/kryvex-mascot.jpg` (admin dashboard)
 
 Palette: dark purple (`#140A24`, `#1B0F33`), royal purple (`#5B21B6`, `#7C3AED`), gold (`#F5B800`, `#FFD84D`), white, and black/navy (`#090714`, `#0F1226`).
 
@@ -338,7 +338,6 @@ Database work in Phase 3 is done with a managed or local PostgreSQL URL. You can
 
 ```
 kryvex-mini-app/
-  assets/kryvex-mascot.jpg
   frontend/
     index.html
     css/styles.css

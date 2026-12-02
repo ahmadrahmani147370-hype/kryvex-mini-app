@@ -307,6 +307,7 @@ async function main() {
     });
     await assert("Boss events list shows created + edited history", /created/.test(events) && /edited/.test(events), events.slice(0, 200));
     await noOverflow(page, "boss admin");
+    fs.mkdirSync(path.join(ROOT, "preview-shots"), { recursive: true });
     await page.screenshot({ path: path.join(ROOT, "preview-shots", "11-admin-boss.png"), type: "png", fullPage: false });
     await page.evaluate(() => { window.confirm = () => true; });
     const stopSelector = await page.evaluate((name) => {

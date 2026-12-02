@@ -14,7 +14,6 @@ from backend.core.security import create_access_token
 from backend.db.create_admin import upsert_admin
 from backend.db.ledger import credit_user_points
 from backend.db.models import (
-    AdminAuditLog,
     SocialAccount,
     SocialTaskVerification,
     SystemSetting,
@@ -214,7 +213,7 @@ def test_social_verification_approve_allows_claim_once(
     assert approved.json()["reviewed_by_admin_id"]
 
     claim = client.post(
-        f"/api/v1/social-tasks/youtube/claim",
+        "/api/v1/social-tasks/youtube/claim",
         headers=player["headers"],
     )
     assert claim.status_code == 200, claim.text
@@ -222,7 +221,7 @@ def test_social_verification_approve_allows_claim_once(
     assert claim.json()["points_awarded"] == account.reward_points
 
     duplicate = client.post(
-        f"/api/v1/social-tasks/youtube/claim",
+        "/api/v1/social-tasks/youtube/claim",
         headers=player["headers"],
     )
     assert duplicate.status_code == 409
