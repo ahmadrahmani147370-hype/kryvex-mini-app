@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.db.models import Balance, DailyCheckin, SystemSetting, Tap, Task, TaskClaim, Transaction
+from backend.db.models import Balance, DailyCheckin, SystemSetting, Tap, TaskClaim, Transaction
 from backend.db.seed import seed_defaults
 
 CHECKIN_STATUS = "/api/v1/checkin/status"
@@ -104,12 +104,15 @@ def test_checkin_streak_increments_across_consecutive_days(
     assert status.status_code == 200, status.text
     assert status.json()["claimed_today"] is False
     assert status.json()["current_streak"] == 1
+    # Streak tiers: day 2 pays the 500 base + 100 streak bonus.
+    assert status.json()["next_streak_day"] == 2
+    assert status.json()["next_reward"] == 600
 
     claimed = client.post(CHECKIN_CLAIM, headers=headers)
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["current_streak"] == 2
-    assert claimed.json()["points_awarded"] == 500
-    assert claimed.json()["current_points"] == 500
+    assert claimed.json()["points_awarded"] == 600
+    assert claimed.json()["current_points"] == 600
 
     after = client.get(CHECKIN_STATUS, headers=headers)
     assert after.json()["current_streak"] == 2

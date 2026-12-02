@@ -35,7 +35,6 @@ from backend.db.models import (
     AdminAuditLog,
     AdminUser,
     Balance,
-    DailyCheckin,
     FraudScore,
     Referral,
     SocialAccount,
@@ -65,22 +64,9 @@ SETTING_API_TO_KEY = {
     "energy_per_tap": "energy_per_tap",
     "energy_regen_seconds": "energy_regen_seconds",
     "tapping_enabled": "tapping_enabled",
-}
-SETTING_KEY_TO_API = {value: key for key, value in SETTING_API_TO_KEY.items()}
-
-INTEGER_SETTINGS = {
-    "tap_reward_points",
-    "tap_cooldown_ms",
-    "max_taps_per_minute",
-    "hourly_earning_rate",
-    "hourly_earning_max_hours",
-    "daily_checkin_points",
-    "referral_reward_points",
-    "referral_min_active_days",
-    "referral_min_taps",
-    "max_energy",
-    "energy_per_tap",
-    "energy_regen_seconds",
+    "checkin_streak_bonus_step": "checkin_streak_bonus_step",
+    "checkin_streak_bonus_max_steps": "checkin_streak_bonus_max_steps",
+    "checkin_weekly_bonus": "checkin_weekly_bonus",
 }
 
 # Inclusive (min, max) bounds validated before any admin change is saved.
@@ -98,6 +84,9 @@ SETTING_BOUNDS: dict[str, tuple[int, int]] = {
     "max_energy": (1, 1_000_000),
     "energy_per_tap": (1, 1_000_000),
     "energy_regen_seconds": (1, 86_400),
+    "checkin_streak_bonus_step": (0, 1_000_000),
+    "checkin_streak_bonus_max_steps": (0, 365),
+    "checkin_weekly_bonus": (0, 10_000_000),
 }
 
 
@@ -122,10 +111,6 @@ def _validate_setting(key: str, value: Any) -> None:
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _forbidden() -> HTTPException:
-    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin authentication required.")
 
 
 @router.post("/login", response_model=AdminLoginResponse, dependencies=[Depends(rate_limit_admin_login)])

@@ -318,8 +318,8 @@ async function main() {
 
     const banner = await page.$eval("[data-testid='phase-banner']", (el) => el.textContent.trim());
     await assert(
-      "Phase 1 preview banner visible",
-      banner.includes("Phase 1 Preview") && banner.includes("Backend connects in Phase 4"),
+      "preview banner visible outside Telegram",
+      banner.includes("Preview mode") && banner.includes("open KRYVEX in Telegram"),
       banner,
     );
 
@@ -630,7 +630,7 @@ async function main() {
     await assert(
       "no fake referral or leaderboard users",
       emptyCopy.friends?.includes("No referrals yet") &&
-        emptyCopy.board?.includes("Live rankings load from the server in Phase 10") &&
+        emptyCopy.board?.includes("No rankings yet") &&
         emptyCopy.invited === "0" &&
         emptyCopy.qualified === "0" &&
         emptyCopy.rank === "Rank: --" &&
@@ -870,6 +870,7 @@ async function main() {
         if (route === "/referrals") return json(req, 200, { referral_link: "https://t.me/mock", invited_count: 0, qualified_count: 0, invites: [] });
         if (route.startsWith("/leaderboard")) return json(req, 200, { entries: [], current_user_rank: null });
         if (route === "/profile") return json(req, 200, { task_history: [] });
+        if (route === "/achievements") return json(req, 200, { items: [], unlocked_count: 0, claimed_count: 0, total_count: 0, claimable_points: 0 });
         if (route === "/boss/current") return json(req, 200, bossView());
         if (route.startsWith("/boss/") && route.endsWith("/attack") && req.method() === "POST") {
           const body = JSON.parse(req.postData() || "{}");

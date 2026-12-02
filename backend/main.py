@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from backend.api.routes import (
+    achievements,
     admin,
     admin_boss,
     auth,
@@ -107,6 +108,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router, prefix="/api/v1")
     app.include_router(admin_boss.router, prefix="/api/v1")
     app.include_router(boss.router, prefix="/api/v1")
+    app.include_router(achievements.router, prefix="/api/v1")
     app.include_router(bot_webhook.router, prefix="/api/v1")
 
     admin_dir = PROJECT_ROOT / "admin"

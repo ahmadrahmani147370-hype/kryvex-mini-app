@@ -27,7 +27,7 @@ export const CONFIG = {
   DAILY_CHECKIN_REWARD: 500,
   REFERRAL_REWARD: 2000,
   PROPOSED_TOTAL_SUPPLY: "1,000,000,000 KRYVEX",
-  PREVIEW_LABEL: "Phase 1 Preview — Backend connects in Phase 4",
+  PREVIEW_LABEL: "Preview mode — open KRYVEX in Telegram to play live",
   STORAGE_KEY: "kryvex.phase1.preview.v1",
   /** No client-side tap lock: taps are limited by energy (and any admin cooldown). */
   TAP_MIN_INTERVAL_MS: 0,

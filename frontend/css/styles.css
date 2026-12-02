@@ -1898,3 +1898,79 @@ body.drawer-open {
   .boss-banner-cta { padding: 7px 8px; }
   .boss-stats .metric-value { font-size: 15px; }
 }
+
+/* ---------- Check-in streak tiers ---------- */
+.streak-tiers {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.streak-tiers li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border-radius: var(--radius-sm);
+  background: rgba(124, 58, 237, 0.14);
+  border: 1px solid rgba(124, 58, 237, 0.3);
+  font-size: 10px;
+  color: var(--text-muted);
+  min-width: 0;
+}
+.streak-tiers li b {
+  font-family: var(--font-numbers);
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.streak-tiers li.is-done { opacity: 0.55; }
+.streak-tiers li.is-bonus { border-color: rgba(245, 184, 0, 0.55); }
+.streak-tiers li.is-bonus b { color: var(--gold-2); }
+.streak-tiers li.is-next {
+  background: rgba(245, 184, 0, 0.18);
+  border-color: var(--gold);
+  box-shadow: var(--shadow-gold);
+}
+
+/* ---------- Achievements ---------- */
+.achievement-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.achievement {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 18, 38, 0.6);
+  border: 1px solid rgba(124, 58, 237, 0.25);
+}
+.achievement.is-claimable { border-color: var(--gold); box-shadow: var(--shadow-gold); }
+.achievement.is-claimed { opacity: 0.6; }
+.achievement-icon { font-size: 24px; text-align: center; }
+.achievement-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.achievement-body strong { font-size: 14px; color: var(--text); }
+.achievement-body small { font-size: 11px; color: var(--text-dim); }
+.achievement-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.achievement-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--royal-2), var(--gold));
+}
+.achievement-reward { font-size: 12px; color: var(--gold-2); white-space: nowrap; }
+.achievement-action .btn { width: auto; padding: 8px 10px; font-size: 12px; min-height: 0; }

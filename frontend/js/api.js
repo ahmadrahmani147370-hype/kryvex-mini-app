@@ -154,6 +154,12 @@ export const api = {
   getTransactions() {
     return request("/transactions");
   },
+  getAchievements() {
+    return request("/achievements");
+  },
+  claimAchievement(code) {
+    return request(`/achievements/${encodeURIComponent(code)}/claim`, { method: "POST", body: {} });
+  },
   baseUrl() {
     return apiBaseUrl || "";
   },

@@ -14,6 +14,7 @@ from backend.api.schemas import (
     CheckinClaimResponse,
     CheckinHistoryItem,
     CheckinStatusResponse,
+    CheckinStreakTier,
 )
 from backend.db.ledger import credit_user_points
 from backend.services.referrals import maybe_evaluate_referral_for_user
@@ -74,10 +75,21 @@ def read_checkin_status(
     today = _today()
     today_row = _checkin_on(db, current_user.id, today)
     history = _history(db, current_user.id)
+    current_streak = _current_streak(db, current_user.id, today)
+    if today_row is not None:
+        next_day = today_row.streak_day + 1
+    else:
+        next_day = current_streak + 1
     return CheckinStatusResponse(
         claimed_today=today_row is not None,
-        current_streak=_current_streak(db, current_user.id, today),
+        current_streak=current_streak,
         daily_reward=settings.daily_checkin_reward,
+        next_reward=settings.checkin_reward_for(next_day),
+        next_streak_day=next_day,
+        streak_tiers=[
+            CheckinStreakTier(streak_day=day, reward=settings.checkin_reward_for(day))
+            for day in range(1, 8)
+        ],
         history=[
             CheckinHistoryItem(
                 checkin_date=row.checkin_date,
@@ -106,7 +118,7 @@ def claim_daily_checkin(
 
     yesterday = _checkin_on(db, current_user.id, today - timedelta(days=1))
     streak_day = (yesterday.streak_day + 1) if yesterday is not None else 1
-    reward = settings.daily_checkin_reward
+    reward = settings.checkin_reward_for(streak_day)
     now = _utcnow()
     try:
         with db.begin_nested():

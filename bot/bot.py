@@ -243,8 +243,9 @@ def send_daily_checkin_reminder(
     settings = get_settings()
     token = settings.require_telegram_bot_token()
     text = (
-        "Your KRYVEX daily check-in is ready. Open the Mini App to claim today's "
-        "500 points. Only one claim is allowed per day."
+        "Your KRYVEX daily check-in is ready. Open the Mini App to claim it: "
+        "500 points on day 1, more for every day in a row, and 2,000 on day 7. "
+        "In-app points, not crypto."
     )
     _welcome, markup = build_welcome_reply()
     return send_telegram_message(token, telegram_id, text, markup, client=client)

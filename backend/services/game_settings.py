@@ -24,6 +24,9 @@ DEFAULTS: dict[str, Any] = {
     "energy_per_tap": 1,
     "energy_regen_seconds": 3,
     "tapping_enabled": True,
+    "checkin_streak_bonus_step": 100,
+    "checkin_streak_bonus_max_steps": 5,
+    "checkin_weekly_bonus": 1000,
 }
 
 
@@ -87,10 +90,27 @@ class GameSettings:
     energy_per_tap: int = 1
     energy_regen_seconds: int = 3
     tapping_enabled: bool = True
+    checkin_streak_bonus_step: int = 100
+    checkin_streak_bonus_max_steps: int = 5
+    checkin_weekly_bonus: int = 1000
 
     @property
     def points_per_tap(self) -> int:
         return self.tap_reward
+
+    def checkin_reward_for(self, streak_day: int) -> int:
+        """Daily check-in reward for a given streak day.
+
+        Defaults: day 1 = 500, +100 per extra consecutive day up to day 6
+        (1,000), and every 7th day (7, 14, 21, ...) adds a 1,000 weekly bonus
+        (day 7 = 2,000). Missing a day resets the streak to day 1.
+        """
+        day = max(1, int(streak_day))
+        bonus_steps = min(day - 1, self.checkin_streak_bonus_max_steps)
+        reward = self.daily_checkin_reward + bonus_steps * self.checkin_streak_bonus_step
+        if day % 7 == 0:
+            reward += self.checkin_weekly_bonus
+        return max(1, reward)
 
 
 def load_game_settings(session: Session) -> GameSettings:
@@ -119,4 +139,11 @@ def load_game_settings(session: Session) -> GameSettings:
             1, as_int(_value(settings_map, "energy_regen_seconds"), 3)
         ),
         tapping_enabled=as_bool(_value(settings_map, "tapping_enabled"), True),
+        checkin_streak_bonus_step=max(
+            0, as_int(_value(settings_map, "checkin_streak_bonus_step"), 100)
+        ),
+        checkin_streak_bonus_max_steps=max(
+            0, as_int(_value(settings_map, "checkin_streak_bonus_max_steps"), 5)
+        ),
+        checkin_weekly_bonus=max(0, as_int(_value(settings_map, "checkin_weekly_bonus"), 1000)),
     )

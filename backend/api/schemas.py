@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -206,6 +206,10 @@ class CheckinStatusResponse(BaseModel):
     current_streak: int
     daily_reward: int
     history: list[CheckinHistoryItem]
+    # Reward of the next claim (today's if unclaimed, otherwise tomorrow's).
+    next_reward: int = 0
+    next_streak_day: int = 1
+    streak_tiers: list["CheckinStreakTier"] = []
 
 
 class CheckinClaimResponse(BaseModel):
@@ -366,6 +370,7 @@ class ProfileTaskHistoryItem(BaseModel):
 
 
 class ProfileResponse(BaseModel):
+    stats: "ProfileStats | None" = None
     telegram_id: int
     username: str | None
     first_name: str | None
@@ -417,6 +422,9 @@ class AdminSettingsPatchRequest(BaseModel):
     energy_per_tap: int | None = None
     energy_regen_seconds: int | None = None
     tapping_enabled: bool | None = None
+    checkin_streak_bonus_step: int | None = None
+    checkin_streak_bonus_max_steps: int | None = None
+    checkin_weekly_bonus: int | None = None
     # Allow explicitly setting daily_tap_limit back to unlimited.
     clear_daily_tap_limit: bool = False
 
@@ -459,3 +467,54 @@ class AdminSocialAccountUpsertRequest(BaseModel):
 class AdminSocialReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
     reason: str | None = Field(default=None, max_length=500)
+
+
+# --- Achievements and check-in streak tiers ---
+
+
+class AchievementItem(BaseModel):
+    code: str
+    title: str
+    description: str
+    icon: str
+    target: int
+    progress: int
+    reward: int
+    unlocked: bool
+    claimed: bool
+    claimable: bool
+
+
+class AchievementsResponse(BaseModel):
+    items: list[AchievementItem]
+    unlocked_count: int
+    claimed_count: int
+    total_count: int
+    claimable_points: int
+
+
+class AchievementClaimResponse(BaseModel):
+    code: str
+    points_awarded: int
+    current_points: int
+    transaction_id: int
+    idempotent: bool
+
+
+class CheckinStreakTier(BaseModel):
+    streak_day: int
+    reward: int
+
+
+class ProfileStats(BaseModel):
+    all_time_rank: int
+    best_streak: int
+    achievements_claimed: int
+    achievements_total: int
+    days_since_joined: int
+    boss_battles: int
+    earning_sessions_collected: int
+
+
+CheckinStatusResponse.model_rebuild()
+ProfileResponse.model_rebuild()

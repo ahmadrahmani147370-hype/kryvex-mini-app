@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +13,7 @@ from backend.api.schemas import (
     CheckinHistoryItem,
     ProfileReferralStats,
     ProfileResponse,
+    ProfileStats,
     ProfileTaskHistoryItem,
 )
 from backend.db.models import (
@@ -21,6 +24,8 @@ from backend.db.models import (
     TaskClaim,
     User,
 )
+from backend.api.routes.leaderboard import user_rank
+from backend.services.achievements import ACHIEVEMENTS, claimed_codes, user_metrics
 from backend.services.referrals import referrer_stats
 
 router = APIRouter(prefix="/profile", tags=["profile"])
@@ -99,7 +104,24 @@ def get_profile(
     history.sort(key=lambda item: item.at, reverse=True)
     history = history[:30]
 
+    now = datetime.now(timezone.utc)
+    metrics = user_metrics(db, current_user.id)
+    rank, _points = user_rank(db, "all_time", now, current_user.id)
+    joined = current_user.created_at
+    if joined is not None and joined.tzinfo is None:
+        joined = joined.replace(tzinfo=timezone.utc)
+    profile_stats = ProfileStats(
+        all_time_rank=rank,
+        best_streak=metrics["best_streak"],
+        achievements_claimed=len(claimed_codes(db, current_user.id)),
+        achievements_total=len(ACHIEVEMENTS),
+        days_since_joined=max(0, (now - joined).days) if joined else 0,
+        boss_battles=metrics["boss_battles"],
+        earning_sessions_collected=metrics["sessions"],
+    )
+
     return ProfileResponse(
+        stats=profile_stats,
         telegram_id=current_user.telegram_id,
         username=current_user.username,
         first_name=current_user.first_name,

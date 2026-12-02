@@ -85,7 +85,22 @@ DEFAULT_SYSTEM_SETTINGS: list[dict] = [
     {
         "key": "daily_checkin_points",
         "value": 500,
-        "description": "Points awarded for one successful daily check-in.",
+        "description": "Base points for a daily check-in (streak day 1).",
+    },
+    {
+        "key": "checkin_streak_bonus_step",
+        "value": 100,
+        "description": "Extra check-in points per consecutive streak day after day 1.",
+    },
+    {
+        "key": "checkin_streak_bonus_max_steps",
+        "value": 5,
+        "description": "Maximum number of streak bonus steps (5 = day 6 and later get +500).",
+    },
+    {
+        "key": "checkin_weekly_bonus",
+        "value": 1000,
+        "description": "Extra check-in points on every 7th consecutive day (7, 14, 21, ...).",
     },
     {
         "key": "referral_reward_points",
@@ -273,14 +288,6 @@ def seed_defaults(session: Session) -> None:
         )
     _fill_null_official_social_urls(session)
     session.flush()
-
-
-def social_accounts_are_unconfigured(session: Session) -> bool:
-    """Return True when any official social row is still missing its account URL."""
-    accounts = session.execute(select(SocialAccount)).scalars().all()
-    if len(accounts) != 4:
-        return True
-    return any(row.account_url is None for row in accounts)
 
 
 def seed_first_boss(session: Session) -> Boss | None:

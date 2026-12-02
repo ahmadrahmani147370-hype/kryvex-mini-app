@@ -240,19 +240,32 @@ function renderDailyTasks(snapshot) {
 
 function renderProfile(snapshot) {
   const inTelegram = telegramSession.inTelegram && telegramSession.displayUser;
+  // In live mode prefer the server-verified profile (from signed initData);
+  // initDataUnsafe can be empty on some Android Telegram clients.
+  const verified = liveSession?.profile || null;
   const username = $("[data-testid='profile-username']");
   const idEl = $("[data-testid='profile-id']");
   if (username) {
-    username.textContent = inTelegram
-      ? (telegramSession.displayUser.username
-        ? `@${telegramSession.displayUser.username}`
-        : telegramSession.displayUser.firstName || "Telegram user")
-      : "Local Preview";
+    if (verified) {
+      username.textContent = verified.username
+        ? `@${verified.username}`
+        : verified.first_name || "Telegram user";
+    } else {
+      username.textContent = inTelegram
+        ? (telegramSession.displayUser.username
+          ? `@${telegramSession.displayUser.username}`
+          : telegramSession.displayUser.firstName || "Telegram user")
+        : "Local Preview";
+    }
   }
   if (idEl) {
-    idEl.textContent = inTelegram && telegramSession.displayUser.id
-      ? String(telegramSession.displayUser.id)
-      : "Local Preview";
+    if (verified && verified.telegram_id) {
+      idEl.textContent = String(verified.telegram_id);
+    } else {
+      idEl.textContent = inTelegram && telegramSession.displayUser.id
+        ? String(telegramSession.displayUser.id)
+        : "Local Preview";
+    }
   }
 
   const setText = (testId, value) => {
@@ -455,7 +468,7 @@ function render(snapshot) {
       checkinBtn.textContent = "Come back tomorrow";
     } else {
       checkinBtn.disabled = false;
-      const reward = liveSession?.checkin?.daily_reward ?? CONFIG.DAILY_CHECKIN_REWARD;
+      const reward = liveSession?.checkin?.next_reward || liveSession?.checkin?.daily_reward || CONFIG.DAILY_CHECKIN_REWARD;
       checkinBtn.textContent = `Claim ${formatInt(reward)} pts`;
     }
   }
@@ -533,9 +546,12 @@ function handleTap(event) {
 
 function handleCheckin() {
   if (liveSession) {
-    api.checkin().then(() => refreshLive()).then(() => {
+    let claimed = null;
+    api.checkin().then((result) => { claimed = result; return refreshLive(); }).then(() => {
       haptic("success");
-      toast("Daily check-in claimed.", "success");
+      const pts = claimed?.points_awarded ? ` +${formatInt(claimed.points_awarded)} pts` : "";
+      const day = claimed?.current_streak ? ` (day ${claimed.current_streak} streak)` : "";
+      toast(`Daily check-in claimed.${pts}${day}`, "success");
     }).catch((err) => {
       haptic("warning");
       toast(err.message || "Check-in is not available.", "warning");
@@ -817,6 +833,10 @@ function bindEvents() {
   }
 
   $("#checkin-btn")?.addEventListener("click", handleCheckin);
+  $("[data-testid='achievement-list']")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-achievement-claim]");
+    if (button) handleAchievementClaim(button.dataset.achievementClaim, button);
+  });
   $("#start-session-btn")?.addEventListener("click", handleStartSession);
   $("#collect-session-btn")?.addEventListener("click", handleCollectSession);
 
@@ -953,7 +973,7 @@ function liveSnapshot() {
 }
 
 async function refreshLive() {
-  const [me, tapStatus, earning, checkin, tasks, social, referrals, leaderboard, profile, transactions] = await Promise.all([
+  const [me, tapStatus, earning, checkin, tasks, social, referrals, leaderboard, profile, transactions, achievements] = await Promise.all([
     api.me(),
     api.tapStatus(),
     api.earningStatus(),
@@ -964,6 +984,8 @@ async function refreshLive() {
     api.getLeaderboard(apiPeriod(document.querySelector("[data-period].is-active")?.dataset.period || "daily")),
     api.getProfile(),
     api.getTransactions(),
+    // Optional: an older backend without /achievements must not break the app.
+    api.getAchievements().catch(() => null),
   ]);
   setLiveEnergy(tapStatus && typeof tapStatus.current_energy === "number" ? tapStatus : me && me.energy);
   liveSession = {
@@ -978,9 +1000,105 @@ async function refreshLive() {
     leaderboard,
     profile,
     transactions: transactions.items || [],
+    achievements,
   };
   render(liveSnapshot());
   renderLiveExtras();
+}
+
+function renderCheckinTiers() {
+  const checkin = liveSession?.checkin;
+  const list = $("[data-testid='checkin-tiers']");
+  if (!checkin || !list || !Array.isArray(checkin.streak_tiers) || !checkin.streak_tiers.length) return;
+  const nextDay = Number(checkin.next_streak_day || 1);
+  // Highlight the position of the next claim inside the repeating 7-day cycle.
+  const cyclePos = ((nextDay - 1) % 7) + 1;
+  list.innerHTML = checkin.streak_tiers.map((tier) => {
+    const classes = [];
+    if (tier.streak_day === 7) classes.push("is-bonus");
+    if (tier.streak_day === cyclePos) classes.push("is-next");
+    if (tier.streak_day < cyclePos) classes.push("is-done");
+    return `<li data-day="${tier.streak_day}"${classes.length ? ` class="${classes.join(" ")}"` : ""}><span>D${tier.streak_day}</span><b>${formatInt(tier.reward)}</b></li>`;
+  }).join("");
+  const chip = $("[data-testid='checkin-reward-chip']");
+  if (chip) chip.textContent = `${formatInt(checkin.next_reward || checkin.daily_reward || 0)} pts`;
+}
+
+function renderAchievements() {
+  const data = liveSession?.achievements;
+  const list = $("[data-testid='achievement-list']");
+  const empty = $("[data-testid='achievements-empty']");
+  const count = $("[data-testid='achievements-count']");
+  if (!list) return;
+  if (!data || !Array.isArray(data.items)) {
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  if (count) count.textContent = `${data.claimed_count} / ${data.total_count}`;
+  // Claimable first, then in progress, then already claimed.
+  const order = (item) => (item.claimable ? 0 : item.claimed ? 2 : 1);
+  const items = [...data.items].sort((a, b) => order(a) - order(b));
+  list.innerHTML = items.map((item) => {
+    const pct = item.target ? Math.min(100, Math.round((item.progress / item.target) * 100)) : 0;
+    const action = item.claimed
+      ? `<span class="status-pill status-verified">Claimed</span>`
+      : item.claimable
+        ? `<button type="button" class="btn btn-primary btn-sm" data-achievement-claim="${escapeHtml(item.code)}" data-testid="achievement-claim-${escapeHtml(item.code)}">Claim +${formatInt(item.reward)}</button>`
+        : `<span class="achievement-reward">+${formatInt(item.reward)} pts</span>`;
+    return `<li class="achievement${item.claimable ? " is-claimable" : ""}${item.claimed ? " is-claimed" : ""}" data-testid="achievement-${escapeHtml(item.code)}">
+      <span class="achievement-icon" aria-hidden="true">${escapeHtml(item.icon || "★")}</span>
+      <div class="achievement-body">
+        <strong>${escapeHtml(item.title)}</strong>
+        <small>${escapeHtml(item.description)}</small>
+        <div class="achievement-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${item.target}" aria-valuenow="${item.progress}"><i style="width:${pct}%"></i></div>
+        <small class="achievement-progress">${formatInt(item.progress)} / ${formatInt(item.target)}</small>
+      </div>
+      <div class="achievement-action">${action}</div>
+    </li>`;
+  }).join("");
+}
+
+function renderProfileStats() {
+  const profile = liveSession?.profile;
+  if (!profile) return;
+  const set = (id, text) => {
+    const el = $(`[data-testid='${id}']`);
+    if (el) el.textContent = text;
+  };
+  const ref = profile.referral_stats;
+  if (ref) {
+    set("profile-invited", formatInt(ref.invited));
+    set("profile-qualified", formatInt(ref.qualified));
+    set("profile-referral-points", `${formatInt(ref.total_rewards)} pts`);
+  }
+  const stats = profile.stats;
+  if (stats) {
+    set("profile-rank", `#${formatInt(stats.all_time_rank)}`);
+    set("profile-best-streak", `${formatInt(stats.best_streak)} ${stats.best_streak === 1 ? "day" : "days"}`);
+    set("profile-achievements", `${stats.achievements_claimed} / ${stats.achievements_total}`);
+    set("profile-boss-battles", formatInt(stats.boss_battles));
+    set("profile-sessions", formatInt(stats.earning_sessions_collected));
+    set("profile-days", formatInt(stats.days_since_joined));
+  }
+}
+
+let achievementClaimInFlight = false;
+function handleAchievementClaim(code, button) {
+  if (!liveSession || !code || achievementClaimInFlight) return;
+  achievementClaimInFlight = true;
+  if (button) button.disabled = true;
+  let result = null;
+  api.claimAchievement(code).then((res) => { result = res; return refreshLive(); }).then(() => {
+    haptic("success");
+    toast(`Achievement reward claimed: +${formatInt(result?.points_awarded || 0)} pts`, "success");
+  }).catch((err) => {
+    haptic("warning");
+    toast(err.message || "Achievement reward is not available.", "warning");
+    if (button) button.disabled = false;
+  }).finally(() => {
+    achievementClaimInFlight = false;
+  });
 }
 
 function renderLiveExtras() {
@@ -1026,6 +1144,9 @@ function renderLiveExtras() {
     }
   }
   renderSocialTasks();
+  renderCheckinTiers();
+  renderAchievements();
+  renderProfileStats();
   const board = liveSession.leaderboard;
   const boardList = $("[data-testid='leaderboard-list']");
   if (board && boardList) {

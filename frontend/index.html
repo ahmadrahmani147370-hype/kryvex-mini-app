@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090714" />
   <meta name="color-scheme" content="dark" />
   <meta name="application-name" content="KRYVEX" />
-  <meta name="description" content="KRYVEX — Telegram Mini App tap-to-earn game. Phase 1 Preview." />
+  <meta name="description" content="KRYVEX — Telegram Mini App tap-to-earn game. In-app points, not crypto." />
   <title>KRYVEX</title>
   <link rel="icon" href="assets/kryvex-mascot.jpg" type="image/jpeg" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -15,7 +15,7 @@
 <body>
   <div id="app" class="app">
     <div class="phase-banner" data-testid="phase-banner" role="status">
-      Phase 1 Preview — Backend connects in Phase 4
+      Preview mode — open KRYVEX in Telegram to play live
     </div>
 
     <header class="app-header">
@@ -163,9 +163,18 @@
         <article class="card" data-testid="checkin-card">
           <div class="status-row">
             <h2 class="status-title">Daily Check-in</h2>
-            <span class="reward-chip">500 pts</span>
+            <span class="reward-chip" data-testid="checkin-reward-chip">500 pts</span>
           </div>
-          <p class="muted">Claim once per day. Consecutive days build your streak.</p>
+          <p class="muted">Claim once per day. Every day in a row adds +100 (up to 1,000), and every 7th day pays 2,000. Missing a day resets the streak.</p>
+          <ol class="streak-tiers" data-testid="checkin-tiers" aria-label="Check-in streak rewards">
+            <li data-day="1"><span>D1</span><b>500</b></li>
+            <li data-day="2"><span>D2</span><b>600</b></li>
+            <li data-day="3"><span>D3</span><b>700</b></li>
+            <li data-day="4"><span>D4</span><b>800</b></li>
+            <li data-day="5"><span>D5</span><b>900</b></li>
+            <li data-day="6"><span>D6</span><b>1,000</b></li>
+            <li data-day="7" class="is-bonus"><span>D7</span><b>2,000</b></li>
+          </ol>
           <p class="muted" style="margin-top:6px">
             Current streak:
             <strong data-testid="checkin-streak" style="color:var(--gold-2)">0 days</strong>
@@ -184,7 +193,7 @@
             </button>
             <button type="button" class="shortcut" data-nav="tasks">
               Play the Game
-              <span class="shortcut-pts">750 pts</span>
+              <span class="shortcut-pts">500 pts</span>
             </button>
             <button type="button" class="shortcut" data-nav="tasks">
               Missions
@@ -212,7 +221,7 @@
           <ul class="rules-list">
             <li>Each valid tap earns 1 game point.</li>
             <li data-testid="tap-pace-rule">Unlimited daily taps — each valid tap earns 1 point and uses 1 energy (max 1,000, +1 energy every 3s).</li>
-            <li>Rewards are validated on the server in Phase 5. This screen is a Phase 1 preview.</li>
+            <li>Every tap is validated on the server; points are in-app only, not crypto.</li>
           </ul>
           <div class="taps-head" style="margin-top:12px">
             <span>Remaining today</span>
@@ -248,7 +257,7 @@
             </button>
           </div>
           <p class="note">
-            In Phase 1 Preview, timing uses this device clock. Server timestamps will govern rewards once the backend connects in Phase 6.
+            Session timing uses server time, so closing the app does not stop or speed up earning.
           </p>
         </article>
       </section>
@@ -257,7 +266,7 @@
       <section id="view-tasks" class="view" data-view="tasks" data-testid="view-tasks" hidden>
         <article class="card">
           <h2>Daily Tasks</h2>
-          <p class="muted range-note">Reward range: 500–2,000 points (admin-configurable in Phase 7 / 11). Duplicate claims are blocked.</p>
+          <p class="muted range-note">Reward range: 500–2,000 points. Each task can be claimed once per day.</p>
 
           <article class="task-card" data-testid="task-daily_login">
             <div class="status-row">
@@ -307,7 +316,7 @@
               </div>
               <span class="reward-chip">1,000 pts</span>
             </div>
-            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.</p>
+            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Rewards are granted after verification or manual review.</p>
             <div class="social-status-row">
               <span class="status-pill status-not-started" data-testid="social-youtube-status">Not started</span>
             </div>
@@ -332,7 +341,7 @@
               </div>
               <span class="reward-chip">1,000 pts</span>
             </div>
-            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.</p>
+            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Rewards are granted after verification or manual review.</p>
             <div class="social-status-row">
               <span class="status-pill status-not-started" data-testid="social-x-status">Not started</span>
             </div>
@@ -359,7 +368,7 @@
               </div>
               <span class="reward-chip">1,000 pts</span>
             </div>
-            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Automatic verification depends on permitted platform APIs or manual review in Phase 8.</p>
+            <p class="policy-note">Opening a link is not proof of a follow or subscribe. Rewards are granted after verification or manual review.</p>
             <div class="social-status-row">
               <span class="status-pill status-not-started" data-testid="social-tiktok-status">Not started</span>
             </div>
@@ -385,7 +394,7 @@
               </div>
               <span class="reward-chip">1,500 pts</span>
             </div>
-            <p class="policy-note">Telegram tasks are verified through official bot interaction in Phase 8 and Phase 12. A Start tap is not proof of completion.</p>
+            <p class="policy-note">Telegram tasks are verified through the official bot. A Start tap is not proof of completion.</p>
             <div class="social-status-row">
               <span class="status-pill status-not-started" data-testid="social-telegram-status">Not started</span>
             </div>
@@ -395,6 +404,15 @@
             </div>
           </article>
         </article>
+        <article class="card" data-testid="achievements-card">
+          <div class="status-row">
+            <h2 class="status-title">Achievements</h2>
+            <span class="reward-chip" data-testid="achievements-count">0 / 11</span>
+          </div>
+          <p class="muted">One-time bonus points for reaching milestones. In-app points, not crypto.</p>
+          <ul class="achievement-list" data-testid="achievement-list"></ul>
+          <p class="empty-state" data-testid="achievements-empty">Open KRYVEX in Telegram to track your achievements.</p>
+        </article>
       </section>
 
       <!-- ======================== FRIENDS ======================== -->
@@ -402,7 +420,7 @@
         <article class="card">
           <h2>Invite Friends</h2>
           <div class="referral-box" data-testid="referral-link">
-            Referral link activates once the Telegram bot username is configured in Phase 12.
+            Open KRYVEX in Telegram to get your personal invite link.
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-secondary" data-testid="copy-referral" id="copy-referral">Copy</button>
@@ -442,7 +460,7 @@
           <h2>Your Referrals</h2>
           <ol class="boss-lb" data-testid="friends-list"></ol>
           <div class="empty-state" data-testid="friends-empty">
-            No referrals yet — connects to live backend in Phase 9
+            No referrals yet
           </div>
         </article>
       </section>
@@ -467,7 +485,7 @@
           <h2>Top Players — <span data-testid="lb-period-label">Daily</span></h2>
           <ol class="boss-lb" data-testid="leaderboard-list"></ol>
           <div class="empty-state" data-testid="leaderboard-empty">
-            Live rankings load from the server in Phase 10
+            No rankings yet
           </div>
         </article>
       </section>
@@ -625,9 +643,20 @@
           <div class="profile-block">
             <h3>Referral Stats</h3>
             <dl>
-              <div class="kv"><dt>Invited Users</dt><dd>0</dd></div>
-              <div class="kv"><dt>Qualified Referrals</dt><dd>0</dd></div>
-              <div class="kv"><dt>Reward / Qualified</dt><dd>2,000 pts</dd></div>
+              <div class="kv"><dt>Invited Users</dt><dd data-testid="profile-invited">0</dd></div>
+              <div class="kv"><dt>Qualified Referrals</dt><dd data-testid="profile-qualified">0</dd></div>
+              <div class="kv"><dt>Referral Points Earned</dt><dd data-testid="profile-referral-points">0 pts</dd></div>
+            </dl>
+          </div>
+          <div class="profile-block" data-testid="profile-stats">
+            <h3>Player Stats</h3>
+            <dl>
+              <div class="kv"><dt>All-Time Rank</dt><dd data-testid="profile-rank">--</dd></div>
+              <div class="kv"><dt>Best Check-in Streak</dt><dd data-testid="profile-best-streak">0 days</dd></div>
+              <div class="kv"><dt>Achievements</dt><dd data-testid="profile-achievements">0 / 0</dd></div>
+              <div class="kv"><dt>Boss Battles Joined</dt><dd data-testid="profile-boss-battles">0</dd></div>
+              <div class="kv"><dt>Earning Sessions Collected</dt><dd data-testid="profile-sessions">0</dd></div>
+              <div class="kv"><dt>Days Playing</dt><dd data-testid="profile-days">0</dd></div>
             </dl>
           </div>
           <div class="profile-block">
