@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
 from starlette.responses import Response
@@ -29,6 +29,7 @@ from backend.api.routes import (
     social,
     taps,
     tasks,
+    ton,
     transactions,
 )
 from backend.core.config import get_settings
@@ -110,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(boss.router, prefix="/api/v1")
     app.include_router(achievements.router, prefix="/api/v1")
     app.include_router(bot_webhook.router, prefix="/api/v1")
+    app.include_router(ton.router, prefix="/api/v1")
 
     admin_dir = PROJECT_ROOT / "admin"
     frontend_dir = PROJECT_ROOT / "frontend"
@@ -123,6 +125,24 @@ def create_app() -> FastAPI:
         @app.get("/promo/", include_in_schema=False)
         async def promo_landing_page() -> FileResponse:
             return FileResponse(promo_index, media_type="text/html; charset=utf-8")
+
+    @app.get("/tonconnect-manifest.json", include_in_schema=False)
+    async def tonconnect_manifest(request: Request) -> JSONResponse:
+        """TON Connect app manifest. Wallets fetch it cross-origin, so CORS is open."""
+        base = settings.mini_app_url() or str(request.base_url)
+        base = base.rstrip("/")
+        manifest = {
+            "url": base,
+            "name": "KRYVEX",
+            "iconUrl": f"{base}/assets/tonconnect-icon.png",
+        }
+        return JSONResponse(
+            manifest,
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "public, max-age=300",
+            },
+        )
 
     if admin_dir.is_dir():
         app.mount("/admin", StaticFiles(directory=admin_dir, html=True), name="admin")

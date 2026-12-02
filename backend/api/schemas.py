@@ -27,7 +27,7 @@ class EnergySummary(BaseModel):
     current_energy: int
     max_energy: int
     energy_per_tap: int
-    energy_regen_seconds: int
+    energy_regen_seconds: float
     seconds_to_next_energy: float
     seconds_to_full_energy: float
     tapping_enabled: bool
@@ -110,7 +110,7 @@ class TapEnergyFields(BaseModel):
     current_energy: int = 0
     max_energy: int = 1000
     energy_per_tap: int = 1
-    energy_regen_seconds: int = 3
+    energy_regen_seconds: float = 3
     seconds_to_next_energy: float = 0.0
     seconds_to_full_energy: float = 0.0
     tapping_enabled: bool = True
@@ -210,6 +210,8 @@ class CheckinStatusResponse(BaseModel):
     next_reward: int = 0
     next_streak_day: int = 1
     streak_tiers: list["CheckinStreakTier"] = []
+    # Paid streak protections (TON shop) waiting to cover a missed-day gap.
+    streak_shield_ready: int = 0
 
 
 class CheckinClaimResponse(BaseModel):
@@ -219,6 +221,7 @@ class CheckinClaimResponse(BaseModel):
     current_points: int
     checkin_date: date
     transaction_id: int
+    streak_protected: bool = False
 
 
 class TaskItem(BaseModel):
@@ -341,12 +344,14 @@ class LeaderboardEntry(BaseModel):
     username: str | None
     first_name: str | None
     points: int
+    is_pro: bool = False
 
 
 class CurrentUserRank(BaseModel):
     rank: int | None
     points: int
     username: str | None
+    is_pro: bool = False
 
 
 class LeaderboardResponse(BaseModel):
@@ -383,6 +388,8 @@ class ProfileResponse(BaseModel):
     checkin_history: list[CheckinHistoryItem]
     task_history: list[ProfileTaskHistoryItem]
     created_at: datetime
+    is_pro: bool = False
+    pro_until: datetime | None = None
 
 
 # --- Phase 11: admin ---

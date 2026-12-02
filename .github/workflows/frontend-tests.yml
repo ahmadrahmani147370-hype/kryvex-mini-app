@@ -112,3 +112,8 @@ jobs:
         env:
           CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: node tests/frontend/test_tap_live_e2e.mjs
+
+      - name: Run TON shop E2E tests (mock wallet and mock toncenter)
+        env:
+          CHROME_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: node tests/frontend/test_ton_shop_e2e.mjs

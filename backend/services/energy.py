@@ -5,7 +5,8 @@ user changing their device clock cannot speed up regeneration.
 
 Rules (defaults: max 1000, +1 energy every 3 seconds):
 
-* Regenerated energy = floor(elapsed_seconds / regen_seconds).
+* Regenerated energy = floor(elapsed_seconds / regen_seconds). KRYVEX Pro users
+  regenerate twice as fast (``regen_seconds`` is halved while Pro is active).
 * Only whole energy units are credited; the unused fractional remainder is
   kept by advancing ``last_energy_update`` by exactly
   ``gained * regen_seconds`` instead of jumping to ``now``.
@@ -39,7 +40,7 @@ class EnergyState:
     current_energy: int
     max_energy: int
     last_energy_update: datetime
-    regen_seconds: int
+    regen_seconds: float
     seconds_to_next_energy: float
     seconds_to_full_energy: float
     changed: bool
@@ -50,7 +51,7 @@ def _regen_under_cap(
     cap: int,
     last_update: datetime,
     now: datetime,
-    regen_seconds: int,
+    regen_seconds: float,
 ) -> tuple[int, datetime]:
     current = max(0, int(current))
     if current >= cap:
@@ -80,7 +81,8 @@ def compute_energy(
 ) -> EnergyState:
     """Pure function: return the regenerated energy state at server time ``now``."""
     now = as_aware(now)
-    regen = max(1, int(regen_seconds))
+    # May be fractional: KRYVEX Pro refills 2x faster (e.g. 1.5s instead of 3s).
+    regen = max(0.1, float(regen_seconds))
     effective_max = max(1, int(effective_max_energy))
     stored_cap = max(1, int(stored_max_energy or effective_max))
     last = as_aware(last_energy_update) if last_energy_update is not None else now
@@ -118,7 +120,24 @@ def compute_energy(
     )
 
 
-def energy_for_user(user: User, *, now: datetime, max_energy: int, regen_seconds: int) -> EnergyState:
+PRO_ENERGY_REGEN_FACTOR = 2  # KRYVEX Pro: energy refills this many times faster
+
+
+def is_pro_active(user: User, now: datetime | None = None) -> bool:
+    until = getattr(user, "pro_until", None)
+    if until is None:
+        return False
+    return as_aware(until) > as_aware(now or utcnow())
+
+
+def effective_regen_seconds(user: User, regen_seconds: float, now: datetime) -> float:
+    if is_pro_active(user, now):
+        return max(0.1, float(regen_seconds) / PRO_ENERGY_REGEN_FACTOR)
+    return float(regen_seconds)
+
+
+def energy_for_user(user: User, *, now: datetime, max_energy: int, regen_seconds: float) -> EnergyState:
+    regen_seconds = effective_regen_seconds(user, regen_seconds, now)
     return compute_energy(
         current_energy=user.current_energy if user.current_energy is not None else max_energy,
         stored_max_energy=user.max_energy if user.max_energy is not None else max_energy,

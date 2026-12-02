@@ -20,6 +20,11 @@ from backend.db.ledger import credit_user_points
 from backend.services.referrals import maybe_evaluate_referral_for_user
 from backend.db.models import DailyCheckin, User
 from backend.services.game_settings import load_game_settings
+from backend.services.ton_shop import (
+    STREAK_SHIELD_MAX_MISSED_DAYS,
+    consume_streak_shield,
+    count_ready,
+)
 
 router = APIRouter(prefix="/checkin", tags=["checkin"])
 
@@ -56,6 +61,23 @@ def _checkin_on(db: Session, user_id: int, checkin_date: date) -> DailyCheckin |
     ).scalar_one_or_none()
 
 
+def _last_checkin_before(db: Session, user_id: int, day: date) -> DailyCheckin | None:
+    return db.execute(
+        select(DailyCheckin)
+        .where(DailyCheckin.user_id == user_id, DailyCheckin.checkin_date < day)
+        .order_by(DailyCheckin.checkin_date.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def _shield_covers_gap(last_row: DailyCheckin | None, today: date) -> bool:
+    """True when ``last_row`` is 1-3 missed days back (a streak shield can bridge it)."""
+    if last_row is None:
+        return False
+    missed = (today - last_row.checkin_date).days - 1
+    return 1 <= missed <= STREAK_SHIELD_MAX_MISSED_DAYS
+
+
 def _current_streak(db: Session, user_id: int, today: date) -> int:
     today_row = _checkin_on(db, user_id, today)
     if today_row is not None:
@@ -63,6 +85,10 @@ def _current_streak(db: Session, user_id: int, today: date) -> int:
     yesterday_row = _checkin_on(db, user_id, today - timedelta(days=1))
     if yesterday_row is not None:
         return yesterday_row.streak_day
+    # A paid streak shield keeps the streak alive across up to 3 missed days.
+    last_row = _last_checkin_before(db, user_id, today)
+    if _shield_covers_gap(last_row, today) and count_ready(db, user_id, "streak_shield") > 0:
+        return last_row.streak_day
     return 0
 
 
@@ -86,6 +112,7 @@ def read_checkin_status(
         daily_reward=settings.daily_checkin_reward,
         next_reward=settings.checkin_reward_for(next_day),
         next_streak_day=next_day,
+        streak_shield_ready=count_ready(db, current_user.id, "streak_shield"),
         streak_tiers=[
             CheckinStreakTier(streak_day=day, reward=settings.checkin_reward_for(day))
             for day in range(1, 8)
@@ -118,6 +145,14 @@ def claim_daily_checkin(
 
     yesterday = _checkin_on(db, current_user.id, today - timedelta(days=1))
     streak_day = (yesterday.streak_day + 1) if yesterday is not None else 1
+    protected_by_shield = False
+    if yesterday is None:
+        last_row = _last_checkin_before(db, current_user.id, today)
+        # Uses one paid streak shield (if any) to keep the streak across 1-3 missed days.
+        # If the claim below fails, the request errors and the whole transaction rolls back.
+        if _shield_covers_gap(last_row, today) and consume_streak_shield(db, current_user.id):
+            protected_by_shield = True
+            streak_day = last_row.streak_day + 1
     reward = settings.checkin_reward_for(streak_day)
     now = _utcnow()
     try:
@@ -157,4 +192,5 @@ def claim_daily_checkin(
         current_points=balance.current_points,
         checkin_date=today,
         transaction_id=transaction.id,
+        streak_protected=protected_by_shield,
     )

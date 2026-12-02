@@ -82,6 +82,10 @@ class User(Base):
     last_valid_tap: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # KRYVEX Pro (paid with TON): active while ``pro_until`` is in the future.
+    pro_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     total_valid_taps: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0, server_default=text("0")
     )
@@ -195,6 +199,7 @@ class EarningSession(Base):
     __tablename__ = "earning_sessions"
     __table_args__ = (
         CheckConstraint("hourly_rate > 0", name="hourly_rate_positive"),
+        CheckConstraint("rate_multiplier >= 1", name="rate_multiplier_positive"),
         CheckConstraint("max_hours > 0", name="max_hours_positive"),
         CheckConstraint("points_collected >= 0", name="points_collected_non_negative"),
         CheckConstraint(
@@ -218,6 +223,11 @@ class EarningSession(Base):
     )
     hourly_rate: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("100")
+    )
+    # 2 when a boost (TON shop 2x boost or KRYVEX Pro) doubled ``hourly_rate``.
+    # Boosts never stack: a session is multiplied at most once.
+    rate_multiplier: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
     )
     max_hours: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("8")
@@ -1009,3 +1019,63 @@ class BossEventHistory(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("NOW()")
     )
+
+
+class TonOrder(Base):
+    """A TON in-app purchase order.
+
+    ``comment`` is the unique text the buyer must attach to the on-chain
+    transfer. ``tx_hash`` is unique (partial index), so one on-chain payment can
+    only ever fund one order, and an order is granted exactly once.
+    """
+
+    __tablename__ = "ton_orders"
+    __table_args__ = (
+        CheckConstraint("amount_nano > 0", name="amount_nano_positive"),
+        CheckConstraint("status IN ('pending', 'paid')", name="status"),
+        CheckConstraint(
+            "(status = 'paid') = (tx_hash IS NOT NULL)",
+            name="paid_has_tx_hash",
+        ),
+        Index("ix_ton_orders_user_id_created_at", "user_id", text("created_at DESC")),
+        Index(
+            "uq_ton_orders_tx_hash",
+            "tx_hash",
+            unique=True,
+            postgresql_where=text("tx_hash IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    product_code: Mapped[str] = mapped_column(Text, nullable=False)
+    amount_nano: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    receiver_address: Mapped[str] = mapped_column(Text, nullable=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'pending'")
+    )
+    tx_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tx_lt: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    payer_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    paid_amount_nano: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Instant products are consumed when granted; the 2x auto-earn boost is
+    # consumed when it is applied to an earning session (boost_session_id).
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    boost_session_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("earning_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    user: Mapped[User] = relationship()

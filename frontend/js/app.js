@@ -17,6 +17,7 @@ import { api, connectLiveBackend, isBackendConnected } from "./api.js";
 import { getEarningSnapshot, store } from "./state.js";
 import { formatCountdown, projectEnergy } from "./energy.js";
 import { initBoss } from "./boss.js";
+import { initShop } from "./shop.js";
 import { createTapEngine } from "./tapEngine.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -256,6 +257,18 @@ function renderProfile(snapshot) {
           ? `@${telegramSession.displayUser.username}`
           : telegramSession.displayUser.firstName || "Telegram user")
         : "Local Preview";
+    }
+  }
+  const proRow = $("[data-pro-row]");
+  const proEl = $("[data-testid='profile-pro']");
+  if (proRow && proEl) {
+    const isPro = Boolean(verified && verified.is_pro);
+    proRow.hidden = !isPro;
+    if (isPro) {
+      const until = verified.pro_until ? new Date(verified.pro_until) : null;
+      proEl.textContent = until && !Number.isNaN(until.getTime())
+        ? `PRO · until ${until.toLocaleDateString()}`
+        : "PRO";
     }
   }
   if (idEl) {
@@ -551,7 +564,8 @@ function handleCheckin() {
       haptic("success");
       const pts = claimed?.points_awarded ? ` +${formatInt(claimed.points_awarded)} pts` : "";
       const day = claimed?.current_streak ? ` (day ${claimed.current_streak} streak)` : "";
-      toast(`Daily check-in claimed.${pts}${day}`, "success");
+      const shield = claimed?.streak_protected ? " Your Streak Shield saved your streak!" : "";
+      toast(`Daily check-in claimed.${pts}${day}${shield}`, "success");
     }).catch((err) => {
       haptic("warning");
       toast(err.message || "Check-in is not available.", "warning");
@@ -1155,7 +1169,7 @@ function renderLiveExtras() {
       const me = myId != null && entry.user_id === myId;
       return `<li class="boss-lb-row${me ? " is-me" : ""}${entry.rank <= 3 ? ` top-${entry.rank}` : ""}">
         <span class="boss-lb-rank">${entry.rank}</span>
-        <span class="boss-lb-name">${escapeHtml(playerLabel(entry))}${me ? " <em>(you)</em>" : ""}</span>
+        <span class="boss-lb-name">${escapeHtml(playerLabel(entry))}${entry.is_pro ? ' <span class="pro-badge" title="KRYVEX Pro">PRO</span>' : ""}${me ? " <em>(you)</em>" : ""}</span>
         <span class="boss-lb-dmg">${formatInt(entry.points)}<small>pts</small></span>
       </li>`;
     }).join("");
@@ -1332,6 +1346,11 @@ async function boot() {
   startEarningClock();
   startEnergyClock();
   initBoss({ toast, haptic, isLive: () => Boolean(liveSession) });
+  // The TON shop asks for a refresh after a purchase (energy / earning rate changed).
+  document.addEventListener("kryvex:refresh", () => {
+    if (liveSession) refreshLive().catch((err) => console.warn("Refresh failed", err));
+  });
+  initShop({ toast, haptic, isLive: () => Boolean(liveSession) });
   window.KRYVEX = {
     version: liveSession ? "live" : "phase-1-preview",
     isBackendConnected,

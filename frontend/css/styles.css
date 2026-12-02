@@ -1974,3 +1974,55 @@ body.drawer-open {
 }
 .achievement-reward { font-size: 12px; color: var(--gold-2); white-space: nowrap; }
 .achievement-action .btn { width: auto; padding: 8px 10px; font-size: 12px; min-height: 0; }
+
+/* ---- TON Boost Shop ---- */
+.shop-products {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.shop-item {
+  padding: 12px;
+  border-radius: 12px;
+  border: var(--hairline);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.shop-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.shop-item-title {
+  font-weight: 700;
+}
+
+.shop-item-price {
+  color: var(--gold-2);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.shop-item .btn {
+  margin-top: 10px;
+}
+
+.shop-wallet {
+  margin-top: 10px;
+}
+
+.pro-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #1a1000;
+  background: linear-gradient(180deg, var(--gold-2), var(--gold));
+  vertical-align: middle;
+}
